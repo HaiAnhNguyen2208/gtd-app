@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v53";
+const APP_VERSION = "v54";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 function App() {
@@ -1650,7 +1650,7 @@ function PhoneCalendarCard() {
   const time = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: { marginBottom: 4 } }, today.length || !list.length ? "Rest of today" : "Tomorrow"), !list.length && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)" } }, "Nothing else on your calendar."), list.map((e, k) => {
     const on = !e.allDay && e.begin <= Date.now();
-    return /* @__PURE__ */ React.createElement("div", { key: k, style: { display: "flex", gap: 10, padding: "5px 0", fontSize: 14, fontWeight: on ? 600 : 400 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 84, flexShrink: 0, color: on ? "var(--indigo)" : "var(--muted)", fontVariantNumeric: "tabular-nums" } }, e.allDay ? "All day" : time(e.begin) + "–" + time(e.end)), /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, e.title || "(No title)"));
+    return /* @__PURE__ */ React.createElement("div", { key: k, style: { display: "flex", gap: 10, padding: "5px 0", fontSize: 14, fontWeight: on ? 600 : 400 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 100, whiteSpace: "nowrap", flexShrink: 0, color: on ? "var(--indigo)" : "var(--muted)", fontVariantNumeric: "tabular-nums" } }, e.allDay ? "All day" : time(e.begin) + "–" + time(e.end)), /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, e.title || "(No title)"));
   }), (today.length ? today : events).length > 5 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 2 } }, "+", (today.length ? today : events).length - 5, " more"));
 }
 function DateClash({ start, due }) {

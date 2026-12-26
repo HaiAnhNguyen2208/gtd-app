@@ -186,8 +186,8 @@ function RestBar({ onOpen, awake }) {
     let was = Date.now(); setNow(was);
     const id = setInterval(() => {
       const t = Date.now();
-      // a page waking long after stays quiet; on Android the native alarm has already rung
-      if (was < rest.endsAt && t >= rest.endsAt && t - rest.endsAt < 10000) Pomo.alert(workoutAlarms(draft, was)[0].body);
+      // a browser slows a hidden page's clock to once a minute, so late still rings; long after stays quiet
+      if (was < rest.endsAt && t >= rest.endsAt && t - rest.endsAt < 90000) Pomo.alert(workoutAlarms(draft, was)[0].body);
       was = t; setNow(t);
     }, 250);
     return () => clearInterval(id);
@@ -205,7 +205,9 @@ function RestBar({ onOpen, awake }) {
   return h("div", { className:"restbar" + (over ? " over" : ""), role:"timer", "aria-label":"Rest" },
     h("button", { className:"rest-main", onClick:onOpen },
       h("b", null, over ? "+" + pomoClock(now - rest.endsAt) : pomoClock(rest.endsAt - now)),
-      h("span", null, (over ? "Rest over. " : "Next: ") + workoutSetLabel(workoutNext(draft, rest)))),
+      h("span", null, (over ? "Rest over. " : "Next: ") + workoutSetLabel(workoutNext(draft, rest))),
+      // Android rings natively (its WebView has no Notification), so only a browser can be missing this
+      window.Notification && Notification.permission === "denied" && h("small", { className:"meta" }, "Alerts are blocked. Allow notifications for this site.")),
     h("div", { className:"rest-acts" },
       !over && h("button", { className:"btn", onClick:() => add(-15), "aria-label":"15 seconds less" }, "−15"),
       h("button", { className:"btn", onClick:() => add(15), "aria-label":"15 seconds more" }, "+15"),

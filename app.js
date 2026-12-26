@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v56";
+const APP_VERSION = "v57";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 const NAV_DAY = ["today", "calendar", "workout"];

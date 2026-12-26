@@ -3,7 +3,7 @@
 // A finished session is an ordinary Done item with a `workout` field, so sync, merge,
 // undo, delete, backup and the 90-day archive all work on it unchanged, and a device on
 // an older build keeps the field instead of dropping it.
-//   workout: { ex:[{ n:"Pull-up", sets:[{ w:0, r:8 }] }] }   strength: weight in lb, reps
+//   workout: { ex:[{ n:"Pull-up", rest:180, sets:[{ w:0, r:8 }] }] }   strength: weight in lb, reps; rest in seconds, if changed
 //   workout: { ex:[{ n:"Football", sets:[{ min:90 }] }] }    timed: minutes, optional km
 const WORKOUT_UNIT = "lb";
 const WORKOUT_PLANS = [
@@ -25,7 +25,7 @@ const workoutLast = (log, name) => {
   const key = name.trim().toLowerCase();
   for (const i of log) {
     const e = i.workout.ex.find(x => x.n.trim().toLowerCase() === key);
-    if (e && e.sets.length) return { at:i.doneAt, sets:e.sets };
+    if (e && e.sets.length) return { at:i.doneAt, sets:e.sets, rest:e.rest };
   }
   return null;
 };
@@ -39,12 +39,12 @@ const workoutDraftEx = (log, name) => {
   let sets = last ? last.sets.slice(timed ? -1 : -WORKOUT_SETS) : [run ? { min:30 } : timed ? { min:90 } : { w:0, r:10 }];
   if (run) sets = sets.map(s => ({ km:"", ...s }));
   while (!timed && sets.length < WORKOUT_SETS) sets = [...sets, sets[sets.length-1]];
-  return { n:name.trim(), sets:sets.map(s => ({ ...s, ok:false })) };
+  return { n:name.trim(), ...(last && last.rest ? { rest:last.rest } : {}), sets:sets.map(s => ({ ...s, ok:false })) };
 };
 const workoutNum = v => { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) && n > 0 ? n : 0; };
 // Only ticked sets are saved. Returns null when nothing was ticked.
 const workoutItem = (draft, now) => {
-  const ex = draft.ex.map(e => ({ n:e.n, sets:e.sets.filter(s => s.ok).map(s => s.min != null
+  const ex = draft.ex.map(e => ({ n:e.n, ...(e.rest ? { rest:e.rest } : {}), sets:e.sets.filter(s => s.ok).map(s => s.min != null
     ? { min:workoutNum(s.min), ...(workoutNum(s.km) ? { km:workoutNum(s.km) } : {}) }
     : { w:workoutNum(s.w), r:workoutNum(s.r) }).filter(s => s.min || s.r) })).filter(e => e.sets.length);
   if (!ex.length) return null;
@@ -52,6 +52,43 @@ const workoutItem = (draft, now) => {
   return { ...mk("🏋️ " + draft.title), context:"", created:at.toISOString(), doneAt:at.toISOString(),
            note:workoutNote(ex), workout:{ ex } };
 };
+
+// ── Rest between sets ─────────────────────────────────────────
+// `draft.rest` = { endsAt, k, j }: when the rest is over and which set started it. The end is an
+// absolute time, so a locked phone or a reload can't lose it. All pure; the clock is RestBar.
+const WORKOUT_REST = 180;
+const workoutReady = s => s.min != null ? workoutNum(s.min) > 0 : workoutNum(s.r) > 0;
+// The set to do next: the first open one after the set just done, else the first open one.
+const workoutNext = (draft, from) => {
+  const open = draft.ex.flatMap((e, k) => e.sets.map((s, j) => ({ k, j, s, n:e.n }))).filter(x => !x.s.ok);
+  return (from && open.find(x => x.k > from.k || (x.k === from.k && x.j > from.j))) || open[0] || null;
+};
+const workoutTick = (draft, k, j, now) => {
+  const set = draft.ex[k].sets[j], ok = !set.ok;
+  if (ok && !workoutReady(set)) return draft;
+  const d = { ...draft, ex:draft.ex.map((e, a) => a !== k ? e : { ...e, sets:e.sets.map((s, b) => b === j ? { ...s, ok } : s) }) };
+  const mine = draft.rest && draft.rest.k === k && draft.rest.j === j;
+  if (!ok) return mine ? { ...d, rest:null } : d;
+  // no rest after football or a run, on a session logged for another day, or after the last set
+  const rests = set.min == null && draft.date === isoDate(now) && workoutNext(d);
+  return { ...d, rest:rests ? { endsAt:now + (draft.ex[k].rest || WORKOUT_REST) * 1000, k, j } : null };
+};
+// − and + change this rest, and what the exercise starts from next time.
+const workoutRestAdd = (draft, secs, now) => {
+  const { rest } = draft;
+  if (!rest) return draft;
+  const len = Math.min(600, Math.max(30, (draft.ex[rest.k].rest || WORKOUT_REST) + secs));
+  return { ...draft, rest:{ ...rest, endsAt:Math.max(now, Math.max(now, rest.endsAt) + secs * 1000) },
+           ex:draft.ex.map((e, k) => k === rest.k ? { ...e, rest:len } : e) };
+};
+// Dropping an exercise shifts the ones after it, and a rest has to follow its own set.
+const workoutDrop = (draft, k) => {
+  const r = draft.rest;
+  return { ...draft, ex:draft.ex.filter((_, a) => a !== k), rest:!r || r.k === k ? null : r.k > k ? { ...r, k:r.k - 1 } : r };
+};
+const workoutSetLabel = x => x ? `${x.n}, set ${x.j + 1}: ${workoutSetText(x.s)}${x.s.min == null && x.s.w ? " " + WORKOUT_UNIT : x.s.min == null ? " reps" : ""}` : "";
+const workoutAlarms = (draft, now) => draft && draft.rest && draft.rest.endsAt > now
+  ? [{ at:draft.rest.endsAt, title:"Rest", body:"Rest over. " + workoutSetLabel(workoutNext(draft, draft.rest)) }] : [];
 
 // The home-screen widget's strip: this week, Monday first, and the next planned session.
 const workoutKind = i => i.workout.ex.some(e => /^run$/i.test(e.n.trim())) ? "run"
@@ -77,95 +114,184 @@ const workoutWeek = (state, now) => {
   return out;
 };
 
+// The unfinished session. Every reader hears `gtd:workout`, so the rest bar and the log never hold
+// two versions of it.
 const WorkoutDraft = {
   load() { try { const d = JSON.parse(localStorage.getItem(WORKOUT_LS)); return d && Array.isArray(d.ex) ? d : null; } catch { return null; } },
-  save(d) { try { d ? localStorage.setItem(WORKOUT_LS, JSON.stringify(d)) : localStorage.removeItem(WORKOUT_LS); } catch {} },
+  save(d) {
+    const was = this.load();
+    try { d ? localStorage.setItem(WORKOUT_LS, JSON.stringify(d)) : localStorage.removeItem(WORKOUT_LS); } catch {}
+    if (JSON.stringify(was && was.rest) !== JSON.stringify(d && d.rest)) Pomo.syncAlarms();
+    window.dispatchEvent(new Event("gtd:workout"));
+  },
+};
+const useWorkoutDraft = () => {
+  const [draft, set] = React.useState(() => WorkoutDraft.load());
+  React.useEffect(() => {
+    const read = e => { if (e.type !== "storage" || e.key === WORKOUT_LS) set(WorkoutDraft.load()); };
+    window.addEventListener("gtd:workout", read); window.addEventListener("storage", read);
+    return () => { window.removeEventListener("gtd:workout", read); window.removeEventListener("storage", read); };
+  }, []);
+  return draft;
 };
 
 const workoutStart = (log, p, now) => ({ title:p.title, date:isoDate(now), ex:p.ex.map(n => workoutDraftEx(log, n)) });
+// History can arrive after a session was opened (an import, another device): fill in what is still untouched.
+const workoutRefill = (draft, log) => {
+  let hit = false;
+  const ex = draft.ex.map(e => {
+    if (e.sets.some(s => s.ok || s.min != null || s.w !== 0 || s.r !== 10) || !workoutLast(log, e.n)) return e;
+    const next = workoutDraftEx(log, e.n);
+    if (JSON.stringify(next) === JSON.stringify(e)) return e;
+    hit = true; return next;
+  });
+  return hit ? { ...draft, ex } : draft;
+};
+const workoutCount = d => ({ all:d.ex.reduce((n, e) => n + e.sets.length, 0), ok:d.ex.reduce((n, e) => n + e.sets.filter(s => s.ok).length, 0) });
 
-// The strip on top of Today: the week, the next session, and one tap to start or go on.
-function WorkoutCard({ items, archive, onOpen }) {
-  const h = React.createElement, now = new Date(), week = workoutWeek(items, now), open = WorkoutDraft.load();
-  const go = p => { if (p) WorkoutDraft.save(workoutStart(workoutLog(items, archive), p, now)); onOpen(); };
-  const planned = WORKOUT_PLANS.find(p => week.next === "Today: " + p.title);
-  const icon = { lift:"🏋️", run:"🏃", ball:"⚽", cardio:"🚴" };
-  const btn = (label, p, main) => h("button", { key:label, className:"btn btn-sm " + (main ? "btn-pri" : "btn-ghost"), style:{ minHeight:40 }, onClick:() => go(p) }, label);
-  return h("div", { style:{ background:"#fff", border:"1px solid var(--line)", borderRadius:10, padding:12, marginBottom:14 } },
-    h("button", { onClick:() => onOpen(), "aria-label":"Open the workout log", style:{ display:"flex", width:"100%", padding:0, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit" } },
-      week.days.map((d, k) => h("span", { key:k, style:{ flex:1, textAlign:"center", fontSize:11, lineHeight:1.6, fontWeight:k === week.today ? 700 : 400, color:k === week.today ? "var(--indigo)" : "var(--muted)" } },
-        "MTWTFSS"[k], h("br"), h("span", { style:{ fontSize:15 } }, icon[d] || "·")))),
-    h("div", { style:{ fontSize:14, fontWeight:600, margin:"8px 0" } }, open ? "In progress: " + open.title : week.next),
-    h("div", { style:{ display:"flex", gap:8, flexWrap:"wrap" } },
-      open ? btn("Continue", null, true) : [planned && btn("Start", planned, true), ...["Football", "Run"].map(t => btn(t, WORKOUT_PLANS.find(p => p.title === t)))]));
+// Today's session, on top of Today while there is one to start or go on with.
+function TrainingCard({ items, archive, onOpen }) {
+  const h = React.createElement, draft = useWorkoutDraft(), now = new Date();
+  const next = workoutWeek(items, now).next, plan = WORKOUT_PLANS.find(p => next === "Today: " + p.title);
+  if (!draft && !plan) return null;
+  const n = draft && workoutCount(draft);
+  const go = () => { if (!draft) WorkoutDraft.save(workoutStart(workoutLog(items, archive), plan, now)); onOpen(); };
+  return h("section", { className:"panel train" },
+    h("div", { style:{ flex:1, minWidth:0 } },
+      h("div", { className:"train-t" }, (draft || plan).title),
+      h("div", { className:"meta" }, draft ? `${n.ok} of ${n.all} sets done` : plan.ex.join(" · "))),
+    h("button", { className:"btn btn-pri", onClick:go }, draft ? "Continue" : "Start"));
+}
+
+function WeekCard({ items, archive, onOpen }) {
+  const h = React.createElement, draft = useWorkoutDraft(), now = new Date(), week = workoutWeek(items, now);
+  const word = { lift:"Gym", run:"Run", ball:"Ball", cardio:"Cardio" };
+  const log = t => { WorkoutDraft.save(workoutStart(workoutLog(items, archive), WORKOUT_PLANS.find(p => p.title === t), now)); onOpen(); };
+  return h("section", null, h("h2", null, "This week"),
+    h("div", { className:"panel", style:{ padding:14 } },
+      h("div", { className:"week" }, week.days.map((d, k) => h("div", { key:k, className:(k === week.today ? "now " : "") + (d ? "did" : "") },
+        h("span", null, ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][k]), h("i"), h("small", null, word[d] || "")))),
+      week.next && !week.next.startsWith("Today") && h("div", { className:"meta", style:{ marginTop:10 } }, week.next),
+      !draft && h("div", { style:{ display:"flex", gap:8, marginTop:12 } }, ["Football", "Run"].map(t =>
+        h("button", { key:t, className:"btn btn-ghost", onClick:() => log(t) }, "Log " + t.toLowerCase())))));
+}
+
+// The countdown between sets, at the bottom of every view. It owns its clock, so a running rest
+// re-renders this strip and not the app. Past zero it counts up until the next set is done.
+function RestBar({ onOpen, awake }) {
+  const h = React.createElement, draft = useWorkoutDraft(), rest = draft && draft.rest;
+  const [now, setNow] = React.useState(Date.now());
+  React.useEffect(() => {
+    if (!rest) return;
+    let was = Date.now(); setNow(was);
+    const id = setInterval(() => {
+      const t = Date.now();
+      // a page waking long after stays quiet; on Android the native alarm has already rung
+      if (was < rest.endsAt && t >= rest.endsAt && t - rest.endsAt < 10000) Pomo.alert(workoutAlarms(draft, was)[0].body);
+      was = t; setNow(t);
+    }, 250);
+    return () => clearInterval(id);
+  }, [rest && rest.endsAt, draft]);
+  const on = !!rest && awake;
+  React.useEffect(() => {
+    if (!on || !navigator.wakeLock) return;
+    let lock = null, off = false;
+    const take = () => { if (!document.hidden) navigator.wakeLock.request("screen").then(l => { off ? l.release() : lock = l; }).catch(() => {}); };
+    take(); document.addEventListener("visibilitychange", take);
+    return () => { off = true; document.removeEventListener("visibilitychange", take); if (lock) lock.release().catch(() => {}); };
+  }, [on]);
+  if (!rest || now - rest.endsAt > 1800000) return null;
+  const over = now >= rest.endsAt, add = s => WorkoutDraft.save(workoutRestAdd(WorkoutDraft.load(), s, Date.now()));
+  return h("div", { className:"restbar" + (over ? " over" : ""), role:"timer", "aria-label":"Rest" },
+    h("button", { className:"rest-main", onClick:onOpen },
+      h("b", null, over ? "+" + pomoClock(now - rest.endsAt) : pomoClock(rest.endsAt - now)),
+      h("span", null, (over ? "Rest over. " : "Next: ") + workoutSetLabel(workoutNext(draft, rest)))),
+    h("div", { className:"rest-acts" },
+      !over && h("button", { className:"btn", onClick:() => add(-15), "aria-label":"15 seconds less" }, "−15"),
+      h("button", { className:"btn", onClick:() => add(15), "aria-label":"15 seconds more" }, "+15"),
+      h("button", { className:"btn", onClick:() => WorkoutDraft.save({ ...WorkoutDraft.load(), rest:null }) }, over ? "Close" : "Skip")));
 }
 
 function WorkoutView({ items, archive, onFinish }) {
-  const h = React.createElement;
-  const [draft, setDraftState] = React.useState(() => WorkoutDraft.load());
+  const h = React.createElement, draft = useWorkoutDraft(), setDraft = d => WorkoutDraft.save(d);
   const [name, setName] = React.useState("");
   const [shown, setShown] = React.useState(15);
+  const old = React.useRef(null);   // a weight before it was edited
   const log = React.useMemo(() => workoutLog(items, archive), [items.done, archive]);
-  const setDraft = d => { WorkoutDraft.save(d); setDraftState(d); };
-  const card = { background:"#fff", border:"1px solid var(--line)", borderRadius:10, padding:12, marginBottom:10 };
-  const small = { fontSize:12, color:"var(--muted)" };
+  React.useEffect(() => { const d = WorkoutDraft.load(), n = d && workoutRefill(d, log); if (n !== d) setDraft(n); }, [log]);
   const start = (title, ex) => setDraft(workoutStart(log, { title, ex }, new Date()));
 
   if (!draft) {
     const dow = new Date().getDay();
     const plans = [...WORKOUT_PLANS].sort((a, b) => (b.day === dow) - (a.day === dow));
     return h("div", null,
-      h("div", { style:{ display:"flex", gap:8, flexWrap:"wrap", marginBottom:18 } },
-        plans.map(p => h("button", { key:p.title, onClick:() => start(p.title, p.ex), style:{ minHeight:44 },
-          className:"btn " + (p.day === dow ? "btn-pri" : "btn-ghost") }, p.title)),
-        h("button", { onClick:() => start("Workout", []), className:"btn btn-ghost", style:{ minHeight:44 } }, "Empty")),
-      h("div", { className:"slabel", style:{ marginBottom:8 } }, `History (${log.length})`),
-      log.length === 0 && h("div", { style:small }, "No workouts yet."),
-      log.slice(0, shown).map(i => h("div", { key:i.id, style:card },
-        h("div", { style:{ display:"flex", justifyContent:"space-between", gap:8, fontSize:14, fontWeight:600 } },
-          h("span", null, i.title.replace(/^🏋️\s*/, "")), h("span", { style:{ ...small, fontWeight:400, whiteSpace:"nowrap" } }, fmtDate(i.doneAt))),
-        i.workout.ex.map((e, k) => h("div", { key:k, style:{ ...small, marginTop:3 } },
-          h("span", { style:{ color:"#334155" } }, e.n), " ", e.sets.map(workoutSetText).join(", "))))),
-      log.length > shown && h("button", { className:"btn btn-ghost btn-sm", onClick:() => setShown(shown + 30) }, "Show more"));
+      h("h2", null, "Start"),
+      h("div", { className:"panel" },
+        plans.map(p => h("div", { key:p.title, className:"row plan" },
+          h("div", { className:"row-main" }, h("span", { className:"item-title" }, p.title), p.ex.length > 1 && h("span", { className:"meta" }, p.ex.join(" · "))),
+          h("button", { onClick:() => start(p.title, p.ex), "aria-label":"Start " + p.title, className:"btn " + (p.day === dow ? "btn-pri" : "btn-ghost") }, "Start"))),
+        h("div", { className:"row plan" }, h("div", { className:"row-main" }, h("span", { className:"item-title" }, "Something else")),
+          h("button", { onClick:() => start("Workout", []), "aria-label":"Start an empty session", className:"btn btn-ghost" }, "Start"))),
+      h("h2", null, "History"),
+      log.length === 0 ? h("div", { className:"meta" }, "No workouts yet.") : h("div", { className:"panel" },
+        log.slice(0, shown).map(i => h("div", { key:i.id, className:"row hist" },
+          h("div", { className:"hist-h" }, h("span", { className:"item-title" }, i.title.replace(/^🏋️\s*/, "")), h("span", { className:"meta" }, fmtDate(i.doneAt))),
+          i.workout.ex.map((e, k) => h("div", { key:k, className:"meta" },
+            e.n === i.title.replace(/^🏋️\s*/, "") ? null : h("span", { style:{ color:"var(--ink)" } }, e.n + "  "), e.sets.map(workoutSetText).join(", ")))))),
+      log.length > shown && h("button", { className:"btn btn-ghost", style:{ marginTop:10 }, onClick:() => setShown(shown + 30) }, "Show more"));
   }
 
-  const setEx = (k, e) => setDraft({ ...draft, ex: e ? draft.ex.map((x, j) => j === k ? e : x) : draft.ex.filter((_, j) => j !== k) });
+  const setEx = (k, e) => setDraft({ ...draft, ex:draft.ex.map((x, j) => j === k ? e : x) });
   const setSet = (k, j, patch) => setEx(k, { ...draft.ex[k], sets:draft.ex[k].sets.map((s, n) => n === j ? { ...s, ...patch } : s) });
+  const tick = (k, j) => { Pomo.arm(); setDraft(workoutTick(draft, k, j, Date.now())); };   // arm: sound is only unlocked by a tap
+  // A new weight carries to the sets still to do that had the old one.
+  const spread = (k, j) => {
+    const e = draft.ex[k], w = e.sets[j].w, was = old.current;
+    if (was != null && String(was) !== String(w)) setEx(k, { ...e, sets:e.sets.map((s, n) => n > j && !s.ok && String(s.w) === String(was) ? { ...s, w } : s) });
+    old.current = null;
+  };
+  const sure = q => window.confirm(q);
+  const drop = k => (!draft.ex[k].sets.some(s => s.ok) || sure(`Remove ${draft.ex[k].n} and its finished sets?`)) && setDraft(workoutDrop(draft, k));
+  const less = k => {
+    const e = draft.ex[k], j = e.sets.length - 1, r = draft.rest;
+    if (e.sets[j].ok && !sure("Remove a finished set?")) return;
+    setDraft({ ...draft, rest:r && r.k === k && r.j === j ? null : r, ex:draft.ex.map((x, a) => a === k ? { ...e, sets:e.sets.slice(0, -1) } : x) });
+  };
   const add = () => { if (!name.trim()) return; setDraft({ ...draft, ex:[...draft.ex, workoutDraftEx(log, name)] }); setName(""); };
-  const ticked = draft.ex.reduce((n, e) => n + e.sets.filter(s => s.ok).length, 0);
+  const { ok:ticked, all } = workoutCount(draft), up = workoutNext(draft, draft.rest);
   const finish = () => { const it = workoutItem(draft, new Date()); if (it) { onFinish(it); setDraft(null); } };
-  const num = (k, j, f, label, s, e) => h("label", { style:{ display:"flex", alignItems:"center", gap:5, ...small } },
-    h("input", { className:"in in-sm", inputMode:"decimal", value:s[f] == null ? "" : s[f], "aria-label":`${e.n} set ${j+1} ${label}`,
-      onFocus:ev => ev.target.select(), onChange:ev => setSet(k, j, { [f]:ev.target.value }), style:{ width:62, textAlign:"center" } }), label);
+  const num = (k, j, f, label, s, e) => h("label", { key:f, className:"num" },
+    h("input", { className:"in", inputMode:"decimal", value:s[f] == null ? "" : s[f], "aria-label":`${e.n} set ${j+1} ${label}`,
+      onFocus:ev => { if (f === "w") old.current = s.w; ev.target.select(); }, onBlur:() => f === "w" && spread(k, j),
+      onChange:ev => setSet(k, j, { [f]:ev.target.value }) }), label);
   const names = Array.from(new Set(log.flatMap(i => i.workout.ex.map(e => e.n)))).sort();
+  const len = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-  return h("div", null,
-    h("div", { style:{ display:"flex", gap:8, marginBottom:12 } },
-      h("input", { className:"in in-sm", value:draft.title, "aria-label":"Workout name", onChange:e => setDraft({ ...draft, title:e.target.value }), style:{ flex:1, minWidth:0 } }),
-      h("input", { className:"in in-sm", type:"date", value:draft.date, max:isoDate(new Date()), "aria-label":"Workout date",
-        onChange:e => e.target.value && setDraft({ ...draft, date:e.target.value }), style:{ width:140 } })),
+  return h("div", { className:"lift" },
+    h("div", { style:{ display:"flex", gap:8, marginBottom:16 } },
+      h("input", { className:"in", value:draft.title, "aria-label":"Workout name", onChange:e => setDraft({ ...draft, title:e.target.value }), style:{ flex:1, minWidth:0 } }),
+      h("input", { className:"in", type:"date", value:draft.date, max:isoDate(new Date()), "aria-label":"Workout date",
+        onChange:e => e.target.value && setDraft({ ...draft, date:e.target.value, rest:null }), style:{ width:146 } })),
     draft.ex.map((e, k) => {
-      const last = workoutLast(log, e.n);
-      return h("div", { key:k, style:card },
-        h("div", { style:{ display:"flex", justifyContent:"space-between", alignItems:"center" } },
-          h("strong", { style:{ fontSize:15 } }, e.n),
-          h("button", { className:"ibtn", style:{ fontSize:18 }, "aria-label":"Remove " + e.n, onClick:() => setEx(k, null) }, "×")),
-        h("div", { style:{ ...small, margin:"2px 0 8px" } }, last ? `Last, ${fmtDate(last.at)}: ${last.sets.map(workoutSetText).join(", ")}` : "First time"),
-        e.sets.map((s, j) => h("div", { key:j, style:{ display:"flex", alignItems:"center", gap:10, padding:"4px 0" } },
-          h("button", { onClick:() => setSet(k, j, { ok:!s.ok }), "aria-label":`${e.n} set ${j+1} done`, "aria-pressed":!!s.ok,
-            style:{ width:44, height:44, flexShrink:0, borderRadius:10, cursor:"pointer", fontSize:18, fontWeight:700,
-                    border:"1px solid " + (s.ok ? "#059669" : "var(--line)"), background:s.ok ? "#059669" : "#fff", color:s.ok ? "#fff" : "var(--muted)" } }, s.ok ? "✓" : j+1),
-          s.min != null ? [h(React.Fragment, { key:"m" }, num(k, j, "min", "min", s, e)), s.km != null && h(React.Fragment, { key:"k" }, num(k, j, "km", "km", s, e))] : [h(React.Fragment, { key:"w" }, num(k, j, "w", WORKOUT_UNIT, s, e)), h(React.Fragment, { key:"r" }, num(k, j, "r", "reps", s, e))])),
-        h("div", { style:{ display:"flex", gap:8, marginTop:6 } },
-          h("button", { className:"btn btn-ghost btn-sm", onClick:() => setEx(k, { ...e, sets:[...e.sets, { ...(e.sets[e.sets.length-1] || { w:0, r:10 }), ok:false }] }) }, "+ Set"),
-          e.sets.length > 1 && h("button", { className:"btn btn-ghost btn-sm", onClick:() => setEx(k, { ...e, sets:e.sets.slice(0, -1) }) }, "− Set")));
+      const last = workoutLast(log, e.n), timed = e.sets[0].min != null;
+      return h("section", { key:k, className:"panel ex" },
+        h("div", { className:"ex-h" },
+          h("div", { style:{ flex:1, minWidth:0 } }, h("div", { className:"item-title", style:{ fontWeight:600 } }, e.n),
+            h("div", { className:"meta" }, last ? "Last time " + last.sets.map(workoutSetText).join(", ") : "First time", !timed && ` · rest ${len(e.rest || WORKOUT_REST)}`)),
+          h("button", { className:"ibtn", "aria-label":"Remove " + e.n, onClick:() => drop(k) }, h(Ico, { n:"x", s:18 }))),
+        e.sets.map((s, j) => h("div", { key:j, className:"set" + (s.ok ? " ok" : up && up.k === k && up.j === j ? " up" : "") },
+          h("span", { className:"set-n" }, j + 1),
+          s.min != null ? [num(k, j, "min", "min", s, e), s.km != null && num(k, j, "km", "km", s, e)] : [num(k, j, "w", WORKOUT_UNIT, s, e), num(k, j, "r", "reps", s, e)],
+          h("button", { className:"btn set-ok", disabled:!s.ok && !workoutReady(s), onClick:() => tick(k, j), "aria-label":`${e.n} set ${j+1} done`, "aria-pressed":!!s.ok }, s.ok ? "✓ Done" : "Done"))),
+        !timed && h("div", { style:{ display:"flex", gap:8, paddingTop:8 } },
+          h("button", { className:"btn btn-ghost", onClick:() => setEx(k, { ...e, sets:[...e.sets, { ...e.sets[e.sets.length-1], ok:false }] }) }, "Add set"),
+          e.sets.length > 1 && h("button", { className:"btn btn-ghost", onClick:() => less(k) }, "Remove set")));
     }),
-    h("div", { style:{ display:"flex", gap:8, marginBottom:14 } },
-      h("input", { className:"in in-sm", list:"workout-names", value:name, placeholder:"Add exercise…", "aria-label":"Add exercise",
+    h("div", { style:{ display:"flex", gap:8, marginBottom:20 } },
+      h("input", { className:"in", list:"workout-names", value:name, placeholder:"Add exercise…", "aria-label":"Add exercise",
         onChange:e => setName(e.target.value), onKeyDown:e => e.key === "Enter" && !e.nativeEvent.isComposing && add(), style:{ flex:1, minWidth:0 } }),
       h("datalist", { id:"workout-names" }, names.map(n => h("option", { key:n, value:n }))),
-      h("button", { className:"btn btn-ghost btn-sm", onClick:add }, "Add")),
-    h("div", { style:{ display:"flex", gap:8 } },
-      h("button", { className:"btn btn-pri", disabled:!ticked, onClick:finish, style:{ flex:1, minHeight:46 } }, ticked ? `Finish (${ticked} set${ticked === 1 ? "" : "s"})` : "Tick a set to finish"),
-      h("button", { className:"btn btn-ghost", onClick:() => (!ticked || window.confirm("Discard this workout?")) && setDraft(null) }, "Discard")));
+      h("button", { className:"btn btn-ghost", onClick:add }, "Add")),
+    h("button", { className:"btn " + (ticked && !up ? "btn-pri" : "btn-ghost"), disabled:!ticked, onClick:finish, style:{ width:"100%", minHeight:50 } }, ticked ? `Finish (${ticked} of ${all} sets)` : "Finish"),
+    h("button", { className:"btn link", onClick:() => (!ticked || sure("Discard this workout?")) && setDraft(null), style:{ display:"block", margin:"16px auto 0" } }, "Discard workout"));
 }

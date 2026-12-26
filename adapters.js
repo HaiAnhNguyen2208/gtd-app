@@ -214,11 +214,19 @@ const WidgetBridge = {
 // older APK without that method simply gets the in-app alert when it's next opened.
 // shortcut: a hidden browser tab's timers are throttled, so its alert can be up to a minute late; Web Push would fix that but needs a server.
 const POMO_LS = "gtd_pomo_v1";
+const POMO_RED = "#b91c1c", POMO_GREEN = "#166534";   // work, break
 const Pomo = {
   load() { try { return JSON.parse(localStorage.getItem(POMO_LS)); } catch { return null; } },
   save(t) {
     try { t ? localStorage.setItem(POMO_LS, JSON.stringify(t)) : localStorage.removeItem(POMO_LS); } catch {}
-    try { if (WidgetBridge.available() && AndroidWidget.setPomoAlarms) AndroidWidget.setPomoAlarms(JSON.stringify(pomoAlarms(t))); } catch {}
+    this.syncAlarms();
+  },
+  // Each call to the phone replaces every pending ring, so the pomodoro and the rest between sets go together.
+  syncAlarms() {
+    try {
+      if (WidgetBridge.available() && AndroidWidget.setPomoAlarms)
+        AndroidWidget.setPomoAlarms(JSON.stringify([...pomoAlarms(this.load()), ...workoutAlarms(WorkoutDraft.load(), Date.now())].sort((a, b) => a.at - b.at)));
+    } catch {}
   },
   _ctx: null,
   _audio() {
@@ -231,17 +239,19 @@ const Pomo = {
     try { this._audio(); } catch {}
     try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch {}
   },
-  // The minutes left, drawn in place of the logo: the tab's icon in a browser, the window icon and
-  // the taskbar overlay in the desktop shell. An empty text puts the logo back.
+  // The time left, drawn in place of the logo: the tab's icon in a browser, the window icon and
+  // the taskbar overlay in the desktop shell, whose taskbar button also carries `left` (the share
+  // of the phase still to run) as a bar. `last` is the look of the final minute, when the number
+  // is seconds. An empty text puts the logo back.
   _logo: null,
-  badge(text, color) {
+  badge(text, color, last, left) {
     try {
       let url = null;
       if (text) {
         const c = document.createElement("canvas"); c.width = c.height = 64;
         const g = c.getContext("2d");
-        g.fillStyle = color; g.beginPath(); g.arc(32, 32, 32, 0, 7); g.fill();
-        g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillStyle = last ? "#fff" : color; g.beginPath(); g.arc(32, 32, 32, 0, 7); g.fill();
+        g.fillStyle = last ? color : "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
         g.font = `bold ${text.length > 2 ? 30 : 42}px sans-serif`;
         g.fillText(text, 32, 35);
         url = c.toDataURL();
@@ -251,7 +261,7 @@ const Pomo = {
         if (!this._logo) this._logo = [link.href, link.type];
         [link.href, link.type] = url ? [url, "image/png"] : this._logo;
       }
-      if (window.GTDDesktop && GTDDesktop.icon) GTDDesktop.icon(url);
+      if (window.GTDDesktop && GTDDesktop.icon) GTDDesktop.icon(url, left, color === POMO_RED ? "error" : "normal");
     } catch {}
   },
   alert(body) {

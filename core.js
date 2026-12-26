@@ -21,15 +21,15 @@ const DATED    = ["next","waiting","projects","someday"];
 const TODAY_LISTS = ["next","waiting"];
 const META = {
   today:     { icon:"🎯", label:"Today",          hint:"Your focus for today — plan and engage" },
-  review:    { icon:"🔄", label:"Weekly Review",   hint:"Reflect: get clear, get current, get creative" },
+  review:    { icon:"🔄", label:"Weekly review",   hint:"Reflect: get clear, get current, get creative" },
   inbox:     { icon:"📥", label:"Inbox",         hint:"Capture everything — process later" },
-  next:      { icon:"⚡", label:"Next Actions",   hint:"Next physical, visible actions" },
+  next:      { icon:"⚡", label:"Next",   hint:"Next physical, visible actions" },
   calendar:  { icon:"📅", label:"Calendar",       hint:"Scheduled items by due date" },
   projects:  { icon:"📋", label:"Projects",       hint:"Outcomes needing more than one step" },
-  waiting:   { icon:"⏳", label:"Waiting For",    hint:"Delegated to or expected from others" },
-  someday:   { icon:"🌟", label:"Someday/Maybe",  hint:"Ideas to revisit when the time is right" },
+  waiting:   { icon:"⏳", label:"Waiting",    hint:"Delegated to or expected from others" },
+  someday:   { icon:"🌟", label:"Someday",  hint:"Ideas to revisit when the time is right" },
   reference: { icon:"📁", label:"Reference",      hint:"Non-actionable — keep for future lookup" },
-  workout:   { icon:"🏋️", label:"Workout",        hint:"Log a session — it starts from your last numbers" },
+  workout:   { icon:"🏋️", label:"Training",        hint:"Log a session — it starts from your last numbers" },
   chat:      { icon:"✨", label:"Agent",          hint:"Ask, or tell it what to do — you approve every change" },
   done:      { icon:"✅", label:"Done",           hint:"Completed items" },
 };
@@ -533,10 +533,10 @@ const pomoBreakMs = (done, cfg = POMO_DEFAULTS, now) =>
 const pomoStart = (cur, item, now, cfg = POMO_DEFAULTS) => ({
   phase:"work", itemId: item ? item.id : null, title: item ? (item.title||"") : "",
   // a run belongs to its day: this morning's first session doesn't continue last night's count
-  done: cur && isoDate(cur.at != null ? cur.at : now) === isoDate(now) ? cur.done : 0, marks:0, endsAt: now + cfg.work*60000, at: now,
+  done: cur && isoDate(cur.at != null ? cur.at : now) === isoDate(now) ? cur.done : 0, marks:0, endsAt: now + cfg.work*60000, span: cfg.work*60000, at: now,
 });
 // `ms` overrides the suggested length: the owner may take the other break (no long one at the office).
-const pomoBreakStart = (cur, now, cfg = POMO_DEFAULTS, ms = pomoBreakMs(cur.done, cfg, now)) => ({ ...cur, phase:"break", endsAt: now + ms });
+const pomoBreakStart = (cur, now, cfg = POMO_DEFAULTS, ms = pomoBreakMs(cur.done, cfg, now)) => ({ ...cur, phase:"break", endsAt: now + ms, span: ms });
 // Same object back when nothing expired.
 const pomoTick = (cur, now) => {
   if (cur && cur.phase === "work" && cur.endsAt <= now)
@@ -586,6 +586,7 @@ const pomoLastDay = (state, day) => {
   }
   return null;
 };
+// `title` names the live countdown that Android shows until then.
 const pomoAlarms = t => (t && t.endsAt ? [{ at:t.endsAt, body:POMO_MSG[t.phase], title:t.phase === "break" ? "Break" : t.title || "Focus" }] : []);
 const pomoClock = ms => {
   const s = Math.max(0, Math.ceil(ms/1000));

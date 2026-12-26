@@ -1,13 +1,13 @@
 {
   "name": "Cadence",
   "short_name": "Cadence",
-  "description": "Personal Getting Things Done system — capture, clarify, organize, reflect, engage. Works offline.",
+  "description": "Your day in one place: tasks, focus, training and calendar. Works offline.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#E9EFEE",
+  "theme_color": "#E9EFEE",
   "categories": ["productivity"],
   "share_target": {
     "action": ".",

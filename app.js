@@ -1,7 +1,54 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v55";
+const APP_VERSION = "v56";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
+const NAV_DAY = ["today", "calendar", "workout"];
+const NAV_TASKS = ["inbox", "next", "waiting", "projects"];
+const NAV_MORE = ["someday", "reference", "done", "review", "chat"];
+const isPhone = () => window.matchMedia("(max-width: 760px), (max-height: 460px) and (max-width: 960px)").matches;
+const ICONS = {
+  today: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  workout: "M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12",
+  inbox: "M4 5h16v14H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",
+  next: "M9 6h11M9 12h11M9 18h11M4 6l1 1 1.6-2M4 12l1 1 1.6-2M4 18l1 1 1.6-2",
+  waiting: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
+  projects: "M4 4h6v7H4zM14 4h6v4h-6zM4 15h6v5H4zM14 12h6v8h-6z",
+  someday: "M6 4h12v17l-6-4-6 4z",
+  reference: "M3 6h6l2 2h10v11H3z",
+  done: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12l3 3 5-6",
+  review: "M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4",
+  chat: "M4 5h16v11H9l-5 4z",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4",
+  plus: "M12 5v14M5 12h14",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
+  x: "M6 6l12 12M18 6 6 18",
+  timer: "M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M12 10v4M9.5 3h5",
+  star: "M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  undo: "M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-2"
+};
+const Ico = ({ n, s = 20, fill }) => /* @__PURE__ */ React.createElement(
+  "svg",
+  {
+    className: "ico",
+    width: s,
+    height: s,
+    viewBox: "0 0 24 24",
+    "aria-hidden": "true",
+    fill: fill ? "currentColor" : "none",
+    stroke: "currentColor",
+    strokeWidth: n === "more" ? 3 : 1.8,
+    strokeLinecap: "round",
+    strokeLinejoin: "round"
+  },
+  /* @__PURE__ */ React.createElement("path", { d: ICONS[n] || "" })
+);
+const dayText = (d) => {
+  const n = Math.round((/* @__PURE__ */ new Date(d + "T12:00") - /* @__PURE__ */ new Date(isoDate(/* @__PURE__ */ new Date()) + "T12:00")) / 864e5);
+  return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : (/* @__PURE__ */ new Date(d + "T12:00")).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...Math.abs(n) > 300 ? { year: "numeric" } : {} }).replace(",", "");
+};
 function App() {
   const [items, setItems] = useState(null);
   const [active, setActive] = useState(LAUNCH.view || "today");
@@ -18,6 +65,8 @@ function App() {
   const [history, setHistory] = useState([]);
   const [showData, setShowData] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [moreNav, setMoreNav] = useState(false);
+  const [capOpen, setCapOpen] = useState(LAUNCH.focusCapture && isPhone());
   const [q, setQ] = useState("");
   const [inboxSkip, setInboxSkip] = useState(0);
   const [syncFailed, setSyncFailed] = useState(false);
@@ -272,11 +321,12 @@ function App() {
         return d === t ? d : t;
       });
       document.title = timer && timer.endsAt ? `${pomoClock(timer.endsAt - now)} ${timer.phase === "work" ? "🍅" : "☕"} ${baseTitle}` : timer && timer.phase === "rest" ? `☕ Session done · ${baseTitle}` : timer && timer.phase === "idle" ? `🍅 Break over · ${baseTitle}` : baseTitle;
-      const mins = timer && timer.endsAt ? String(Math.ceil((timer.endsAt - now) / 6e4)) : "";
-      const color = timer && timer.phase === "work" ? "#b91c1c" : "#166534";
-      if (mins + color !== badge) {
-        badge = mins + color;
-        Pomo.badge(mins, color);
+      const ms = timer && timer.endsAt ? timer.endsAt - now : 0, last = ms <= 6e4;
+      const left = ms && timer.span ? Math.ceil(100 * ms / timer.span) / 100 : 0;
+      const b = [ms ? String(Math.ceil(ms / (last ? 1e3 : 6e4))) : "", timer && timer.phase === "work" ? POMO_RED : POMO_GREEN, last, left];
+      if (b.join() !== badge) {
+        badge = b.join();
+        Pomo.badge(...b);
       }
     };
     tick();
@@ -431,6 +481,7 @@ function App() {
     else if (procItem) closeProc();
     else if (aiJob) closeAi();
     else if (showData) setShowData(false);
+    else if (capOpen) setCapOpen(false);
     else if (navOpen) setNavOpen(false);
     else if (showForm) setShowForm(false);
     else return false;
@@ -718,7 +769,7 @@ function App() {
     }, 60);
     return () => clearTimeout(t);
   }, []);
-  if (!items) return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "#64748b", fontSize: 14 } }, "Loading…");
+  if (!items) return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "var(--muted)", fontSize: 14 } }, "Loading…");
   if (deskFloat) return renderFloat();
   const searchable = ["next", "waiting", "projects", "someday", "reference", "done"].includes(active);
   const raw = (items[active] || []).filter((i) => !searchable || matchesText(i, q));
@@ -758,75 +809,30 @@ function App() {
   const odReady = Drive.available();
   const odOn = odReady && Drive.enabled() && !!odAccount;
   const syncLabel = !odReady ? null : !odOn ? "☁ Connect OneDrive" : syncing ? "☁ Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "☁ Offline" : syncFailed ? "☁ Sync failed — open Settings" : lastSyncRef.current ? `☁ Synced ${relTime(lastSyncRef.current)}` : "☁ Connected";
-  return /* @__PURE__ */ React.createElement("div", { className: "app-shell", style: { fontFamily: "'Inter',system-ui,sans-serif", background: "#f1f5f9", color: "#1e293b" } }, /* @__PURE__ */ React.createElement("div", { className: "nav-backdrop" + (navOpen ? " show" : ""), onClick: () => setNavOpen(false) }), /* @__PURE__ */ React.createElement("aside", { className: "app-sidebar" + (navOpen ? " open" : "") }, /* @__PURE__ */ React.createElement("div", { style: { padding: "18px 16px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: "#f1f5f9", letterSpacing: "-.3px" } }, "Cadence"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 2 } }, "David Allen methodology")), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 5 } }, "Quick Capture"), /* @__PURE__ */ React.createElement("div", { className: "sb-capture", style: { display: "flex", gap: 5 } }, /* @__PURE__ */ React.createElement(
+  const go = (l) => {
+    setActive(l);
+    setCtx("all");
+    setShowForm(false);
+    setNavOpen(false);
+  };
+  const badgeOf = (l) => l === "today" ? todayFocus.count : l === "inbox" ? counts.inbox : 0;
+  const navMore = NAV_MORE.filter((l) => l !== "chat" || aiOn);
+  const moreShown = moreNav || navMore.includes(active);
+  const navRow = (l) => /* @__PURE__ */ React.createElement("button", { key: l, className: "nav-row" + (active === l ? " on" : ""), "aria-current": active === l ? "page" : void 0, onClick: () => go(l) }, /* @__PURE__ */ React.createElement(Ico, { n: l }), /* @__PURE__ */ React.createElement("span", null, META[l].label), l === "review" && reviewDue ? /* @__PURE__ */ React.createElement("em", null, "due") : badgeOf(l) > 0 && /* @__PURE__ */ React.createElement("b", { className: l === "today" && todayFocus.overdue ? "late" : "" }, badgeOf(l)));
+  const inTasks = NAV_TASKS.includes(active) || navMore.includes(active);
+  return /* @__PURE__ */ React.createElement("div", { className: "app-shell" }, /* @__PURE__ */ React.createElement("aside", { className: "app-sidebar" }, /* @__PURE__ */ React.createElement("div", { style: { padding: "18px 18px 10px", fontWeight: 700, fontSize: 18, letterSpacing: "-.3px" } }, "Cadence"), /* @__PURE__ */ React.createElement("div", { className: "sb-capture", style: { display: "flex", gap: 6, padding: "0 12px 12px" } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       ref: captureRef,
       "data-capture": "",
+      className: "in",
       value: capture,
       onChange: (e) => setCapture(e.target.value),
       onKeyDown: (e) => e.key === "Enter" && !e.nativeEvent.isComposing && quickCapture(),
       placeholder: "Capture a thought…",
-      style: { flex: 1, minWidth: 0, padding: "6px 8px", background: "rgba(255,255,255,.07)", border: "1px solid rgba(255,255,255,.1)", borderRadius: 6, color: "#f1f5f9", fontSize: 12, outline: "none" }
+      "aria-label": "Capture to Inbox"
     }
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: quickCapture,
-      style: { padding: "6px 9px", background: "#6366f1", border: "none", borderRadius: 6, color: "#fff", cursor: "pointer", fontWeight: 700, fontSize: 14, lineHeight: 1 }
-    },
-    "+"
-  ))), /* @__PURE__ */ React.createElement("nav", { style: { flex: 1, padding: "6px 8px" } }, NAV.filter((l) => l !== "chat" || aiOn).map((l) => {
-    const m = META[l], on = active === l;
-    const reviewPill = l === "review" && reviewDue;
-    const badge = l === "done" ? todayDone : l === "calendar" ? plannedCount : l === "today" ? todayFocus.count : l === "review" || l === "chat" ? 0 : counts[l];
-    return /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        key: l,
-        className: "nav-row",
-        onClick: () => {
-          setActive(l);
-          setCtx("all");
-          setShowForm(false);
-          setNavOpen(false);
-        },
-        style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "8px 10px", background: on ? "rgba(99,102,241,.18)" : "transparent", border: "none", borderRadius: 7, cursor: "pointer", color: on ? "#a5b4fc" : "#94a3b8", fontSize: 13, fontWeight: on ? 600 : 400, textAlign: "left", marginBottom: 1 }
-      },
-      /* @__PURE__ */ React.createElement("span", null, m.icon, " ", m.label),
-      reviewPill ? /* @__PURE__ */ React.createElement("span", { style: { background: "#f59e0b", color: "#fff", fontSize: 9, padding: "1px 6px", borderRadius: 20, fontWeight: 700 } }, "due") : badge > 0 && /* @__PURE__ */ React.createElement("span", { style: { background: l === "inbox" ? "#ef4444" : l === "done" ? "#10b981" : l === "calendar" ? "#6366f1" : l === "today" ? todayFocus.overdue ? "#ef4444" : "#6366f1" : "#1e293b", color: "#fff", fontSize: 9, padding: "1px 6px", borderRadius: 20, fontWeight: 700 } }, badge)
-    );
-  })), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 10px", borderTop: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      className: "nav-row",
-      onClick: () => {
-        setShowData(true);
-        setNavOpen(false);
-      },
-      style: { display: "flex", alignItems: "center", gap: 7, width: "100%", padding: "8px 10px", background: "transparent", border: "1px solid rgba(255,255,255,.1)", borderRadius: 7, color: "#64748b", cursor: "pointer", fontSize: 12, fontWeight: 600, textAlign: "left" },
-      onMouseEnter: (e) => e.currentTarget.style.color = "#a5b4fc",
-      onMouseLeave: (e) => e.currentTarget.style.color = "#64748b"
-    },
-    "⚙ Settings"
-  ), syncLabel && /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => setShowData(true),
-      style: { display: "block", width: "100%", marginTop: 5, padding: "0 2px", background: "none", border: "none", color: odOn ? "#475569" : "#6366f1", cursor: "pointer", fontSize: 10, textAlign: "left" }
-    },
-    syncLabel
-  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 16px", borderTop: "1px solid rgba(255,255,255,.04)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b" } }, "Capture → Clarify → Organize → Reflect → Engage"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", marginTop: 3 } }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main" }, /* @__PURE__ */ React.createElement("div", { className: "main-head", style: { padding: "14px 22px", background: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      className: "nav-toggle",
-      onClick: () => setNavOpen(true),
-      title: "Menu",
-      "aria-label": "Open menu",
-      style: { width: 38, height: 38, flexShrink: 0, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 9, cursor: "pointer", fontSize: 17, color: "#475569", lineHeight: 1 }
-    },
-    "☰"
-  ), /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 17, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, META[active].icon, " ", META[active].label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, META[active].hint))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, alignItems: "center" } }, history.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: undo, title: "Undo (Ctrl+Z)", className: "btn btn-ghost btn-sm" }, "↩ Undo"), canStartPomo && active !== "today" && /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", onClick: quickCapture, "aria-label": "Add to Inbox", style: { padding: "0 11px" } }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 16 }))), /* @__PURE__ */ React.createElement("nav", { style: { flex: 1, padding: "0 10px" } }, NAV_DAY.map(navRow), /* @__PURE__ */ React.createElement("div", { className: "nav-head" }, "Tasks"), NAV_TASKS.map(navRow), /* @__PURE__ */ React.createElement("button", { className: "nav-head", "aria-expanded": moreShown, onClick: () => setMoreNav((m) => !m) }, "More ", /* @__PURE__ */ React.createElement(Ico, { n: moreShown ? "up" : "down", s: 14 })), moreShown && navMore.map(navRow)), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 10px 12px", borderTop: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("button", { className: "nav-row", onClick: () => setShowData(true) }, /* @__PURE__ */ React.createElement(Ico, { n: "settings" }), /* @__PURE__ */ React.createElement("span", null, "Settings")), syncLabel && /* @__PURE__ */ React.createElement("button", { className: "sync-row", onClick: () => setShowData(true) }, syncLabel), /* @__PURE__ */ React.createElement("div", { className: "sync-row" }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main" }, /* @__PURE__ */ React.createElement("div", { className: "main-head", style: { padding: "14px 22px", background: "var(--surface)", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, /* @__PURE__ */ React.createElement("h1", null, active === "today" ? (/* @__PURE__ */ new Date(day + "T12:00")).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "") : META[active].label)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, alignItems: "center" } }, history.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: undo, title: "Undo (Ctrl+Z)", "aria-label": "Undo", className: "btn btn-ghost btn-sm" }, /* @__PURE__ */ React.createElement(Ico, { n: "undo", s: 16 }), " Undo"), canStartPomo && ["inbox", "next", "review"].includes(active) && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => startPomo({ id: null, title: active === "next" && ctx !== "all" ? `Batch ${ctx}` : META[active].label }),
@@ -834,8 +840,8 @@ function App() {
       "aria-label": "Start a pomodoro on this view",
       className: "btn btn-ghost btn-sm"
     },
-    "🍅"
-  ), window.GTDDesktop && /* @__PURE__ */ React.createElement("button", { onClick: window.GTDDesktop.float, title: "Shrink to a floating, always-on-top window", className: "btn btn-ghost btn-sm" }, "⤢ Float"), syncFailed && odOn && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowData(true), title: "The last sync with OneDrive failed. Open Settings to sign in again.", className: "btn btn-ghost btn-sm", style: { color: "#b91c1c", borderColor: "#fca5a5" } }, "☁ !"), active !== "done" && active !== "chat" && active !== "workout" && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowForm((s) => !s), className: "btn btn-pri btn-sm" }, showForm ? "Close" : formList === active ? "+ Add" : "+ Capture"))), renderPomoBar(false), active === "next" && /* @__PURE__ */ React.createElement("div", { className: "filter-bar", style: { padding: "8px 22px", background: "#fff", borderBottom: "1px solid var(--line)", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", flexShrink: 0 } }, ["all", ...ctxs].map((c) => /* @__PURE__ */ React.createElement("button", { key: c, onClick: () => setCtx(c), className: "chip" + (ctx === c ? " on" : "") }, c === "all" ? "All" : c)), /* @__PURE__ */ React.createElement("span", { style: { width: 1, height: 18, background: "var(--line)", margin: "0 3px" } }), /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement(Ico, { n: "timer", s: 18 })
+  ), window.GTDDesktop && /* @__PURE__ */ React.createElement("button", { onClick: window.GTDDesktop.float, title: "Shrink to a floating, always-on-top window", className: "btn btn-ghost btn-sm" }, "⤢ Float"), syncFailed && odOn && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowData(true), title: "The last sync with OneDrive failed. Open Settings to sign in again.", className: "btn btn-ghost btn-sm", style: { color: "var(--red)", borderColor: "var(--red)" } }, "☁ !"), formList === active && active !== "inbox" && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowForm((s) => !s), className: "btn btn-ghost btn-sm" }, showForm ? "Close" : "Add"), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost btn-sm phone-only", onClick: () => setShowData(true), "aria-label": "Settings" }, /* @__PURE__ */ React.createElement(Ico, { n: "settings", s: 18 })))), inTasks && /* @__PURE__ */ React.createElement("nav", { className: "task-tabs phone-only", "aria-label": "Task lists" }, NAV_TASKS.map((l) => /* @__PURE__ */ React.createElement("button", { key: l, className: active === l ? "on" : "", "aria-current": active === l ? "page" : void 0, onClick: () => go(l) }, META[l].label, l === "inbox" && counts.inbox > 0 ? " " + counts.inbox : "")), /* @__PURE__ */ React.createElement("button", { className: navMore.includes(active) ? "on" : "", "aria-expanded": navOpen, onClick: () => setNavOpen(true) }, navMore.includes(active) ? META[active].label : "More")), renderPomoBar(false), active === "next" && /* @__PURE__ */ React.createElement("div", { className: "filter-bar", style: { padding: "6px 24px 8px", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", flexShrink: 0 } }, ["all", ...ctxs].map((c) => /* @__PURE__ */ React.createElement("button", { key: c, onClick: () => setCtx(c), className: "chip" + (ctx === c ? " on" : "") }, c === "all" ? "All" : c)), /* @__PURE__ */ React.createElement("span", { style: { width: 1, height: 18, background: "var(--line)", margin: "0 3px" } }), /* @__PURE__ */ React.createElement(
     "select",
     {
       value: enerF,
@@ -857,7 +863,7 @@ function App() {
     },
     /* @__PURE__ */ React.createElement("option", { value: "all" }, "⏱ Any time"),
     TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "⏱ ", t))
-  )), showForm && active !== "done" && active !== "chat" && active !== "workout" && /* @__PURE__ */ React.createElement("div", { className: "add-form", style: { padding: "12px 22px", background: "var(--bg-form)", borderBottom: "1px solid var(--line)", flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
+  )), showForm && formList === active && /* @__PURE__ */ React.createElement("div", { className: "add-form", style: { padding: "12px 22px", background: "var(--bg)", borderBottom: "1px solid var(--line)", flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -868,7 +874,7 @@ function App() {
       onKeyDown: (e) => e.key === "Enter" && !e.nativeEvent.isComposing && addItem(),
       placeholder: placeFor(formList)
     }
-  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri", onClick: addItem }, "Add")), ["next", "projects", "waiting"].includes(active) && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 9 } }, (active === "next" || active === "waiting") && items.projects.length > 0 && /* @__PURE__ */ React.createElement("label", { className: "fld", style: { flex: "0 1 200px", minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", null, "Project"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", style: { width: "100%" }, value: form.projectId, onChange: (e) => setForm({ ...form, projectId: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), items.projects.map((p) => /* @__PURE__ */ React.createElement("option", { key: p.id, value: p.id }, p.title)))), active === "next" && /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Context"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", value: form.context, onChange: (e) => setForm({ ...form, context: e.target.value }) }, ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c)))), active === "waiting" && /* @__PURE__ */ React.createElement("label", { className: "fld", style: { flex: "1 1 160px" } }, /* @__PURE__ */ React.createElement("span", null, "From whom"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", value: form.waitingFor, onChange: (e) => setForm({ ...form, waitingFor: e.target.value }), placeholder: "Person / source" })), active === "next" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Energy"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", value: form.energy, onChange: (e) => setForm({ ...form, energy: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), ENERGIES.map((en) => /* @__PURE__ */ React.createElement("option", { key: en, value: en }, en)))), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Time"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", value: form.time, onChange: (e) => setForm({ ...form, time: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, t))))), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Start"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "date", value: form.startDate, onChange: (e) => setForm({ ...form, startDate: e.target.value }) })), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Due"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "date", value: form.dueDate, onChange: (e) => setForm({ ...form, dueDate: e.target.value, dueTime: e.target.value ? form.dueTime : "" }) }), /* @__PURE__ */ React.createElement(DateClash, { start: form.startDate, due: form.dueDate })), form.dueDate && /* @__PURE__ */ React.createElement("label", { className: "fld", title: "Optional — set a time only for a real appointment" }, /* @__PURE__ */ React.createElement("span", null, "Time"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "time", value: form.dueTime, onChange: (e) => setForm({ ...form, dueTime: e.target.value }) })))), /* @__PURE__ */ React.createElement("div", { className: "main-body", style: { flex: 1, overflowY: "auto", padding: "14px 22px" } }, searchable && ((items[active] || []).length > 5 || q) && /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri", onClick: addItem }, "Add")), ["next", "projects", "waiting"].includes(active) && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 9 } }, (active === "next" || active === "waiting") && items.projects.length > 0 && /* @__PURE__ */ React.createElement("label", { className: "fld", style: { flex: "0 1 200px", minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", null, "Project"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", style: { width: "100%" }, value: form.projectId, onChange: (e) => setForm({ ...form, projectId: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), items.projects.map((p) => /* @__PURE__ */ React.createElement("option", { key: p.id, value: p.id }, p.title)))), active === "next" && /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Context"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", value: form.context, onChange: (e) => setForm({ ...form, context: e.target.value }) }, ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c)))), active === "waiting" && /* @__PURE__ */ React.createElement("label", { className: "fld", style: { flex: "1 1 160px" } }, /* @__PURE__ */ React.createElement("span", null, "From whom"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", value: form.waitingFor, onChange: (e) => setForm({ ...form, waitingFor: e.target.value }), placeholder: "Person / source" })), active === "next" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Energy"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", value: form.energy, onChange: (e) => setForm({ ...form, energy: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), ENERGIES.map((en) => /* @__PURE__ */ React.createElement("option", { key: en, value: en }, en)))), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Time"), /* @__PURE__ */ React.createElement("select", { className: "in in-sm", value: form.time, onChange: (e) => setForm({ ...form, time: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, t))))), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Start"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "date", value: form.startDate, onChange: (e) => setForm({ ...form, startDate: e.target.value }) })), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Due"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "date", value: form.dueDate, onChange: (e) => setForm({ ...form, dueDate: e.target.value, dueTime: e.target.value ? form.dueTime : "" }) }), /* @__PURE__ */ React.createElement(DateClash, { start: form.startDate, due: form.dueDate })), form.dueDate && /* @__PURE__ */ React.createElement("label", { className: "fld", title: "Optional — set a time only for a real appointment" }, /* @__PURE__ */ React.createElement("span", null, "Time"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "time", value: form.dueTime, onChange: (e) => setForm({ ...form, dueTime: e.target.value }) })))), /* @__PURE__ */ React.createElement("div", { className: "main-body", style: { flex: 1, overflowY: "auto", padding: "16px 24px 32px" } }, /* @__PURE__ */ React.createElement("div", { className: active === "today" || active === "calendar" || active === "review" || active === "chat" ? "" : "col", style: active === "chat" ? { height: "100%" } : void 0 }, searchable && ((items[active] || []).length > 5 || q) && /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "search",
@@ -879,25 +885,21 @@ function App() {
       "aria-label": "Search " + META[active].label,
       style: { width: "100%", marginBottom: 10 }
     }
-  ), active === "today" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PhoneCalendarCard, null), /* @__PURE__ */ React.createElement(WorkoutCard, { items, archive, onOpen: () => setActive("workout") }), /* @__PURE__ */ React.createElement(
+  ), active === "today" ? /* @__PURE__ */ React.createElement(
     TodayView,
     {
       items,
+      archive,
       todayISO,
       pnameOf,
       reviewDue,
-      daysSinceReview,
       onComplete: (list, item) => setComplCand({ list, item }),
       onToggleFocus: toggleFocus,
       onStartPomo: canStartPomo ? startPomo : null,
       onEdit: (list, item) => setEditCand({ list, item }),
-      onGoto: (list) => {
-        setActive(list);
-        setCtx("all");
-        setNavOpen(false);
-      }
+      onGoto: go
     }
-  )) : active === "calendar" ? /* @__PURE__ */ React.createElement(
+  ) : active === "calendar" ? /* @__PURE__ */ React.createElement(
     CalendarView,
     {
       items,
@@ -910,10 +912,17 @@ function App() {
         setNavOpen(false);
       }
     }
-  ) : active === "workout" ? /* @__PURE__ */ React.createElement(WorkoutView, { items, archive, onFinish: (it) => {
-    const cur = itemsRef.current;
-    upd({ ...cur, done: [it, ...cur.done || []] });
-  } }) : active === "chat" ? renderChat(false) : active === "review" ? renderReview((list) => {
+  ) : active === "workout" ? /* @__PURE__ */ React.createElement(
+    WorkoutView,
+    {
+      items,
+      archive,
+      onFinish: (it) => {
+        const cur = itemsRef.current;
+        upd({ ...cur, done: [it, ...cur.done || []] });
+      }
+    }
+  ) : active === "chat" ? renderChat(false) : active === "review" ? renderReview((list) => {
     setActive(list);
     setCtx("all");
     setNavOpen(false);
@@ -948,7 +957,7 @@ function App() {
         setActive("chat");
       } : null
     }
-  ) : liveShown.length === 0 && deferredShown.length === 0 ? /* @__PURE__ */ React.createElement(EmptyState, { list: active, ctx }) : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, liveShown.map((item) => /* @__PURE__ */ React.createElement(
+  ) : liveShown.length === 0 && deferredShown.length === 0 ? /* @__PURE__ */ React.createElement(EmptyState, { list: active, ctx }) : /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "panel" }, liveShown.map((item) => /* @__PURE__ */ React.createElement(
     ItemCard,
     {
       key: item.id,
@@ -967,7 +976,7 @@ function App() {
       onStartPomo: active === "next" && canStartPomo ? () => startPomo(item) : null,
       currentList: active
     }
-  )), deferredShown.length > 0 && /* @__PURE__ */ React.createElement(DeferredSection, { count: deferredShown.length }, deferredShown.map((item) => /* @__PURE__ */ React.createElement(
+  ))), deferredShown.length > 0 && /* @__PURE__ */ React.createElement(DeferredSection, { count: deferredShown.length }, deferredShown.map((item) => /* @__PURE__ */ React.createElement(
     ItemCard,
     {
       key: item.id,
@@ -985,7 +994,22 @@ function App() {
       focused: false,
       currentList: active
     }
-  )))))), /* @__PURE__ */ React.createElement(
+  )))))), /* @__PURE__ */ React.createElement(RestBar, { onOpen: () => go("workout"), awake: active === "workout" }), /* @__PURE__ */ React.createElement("nav", { className: "tabbar phone-only", "aria-label": "Main" }, [["today", "Today"], ["tasks", "Tasks"], ["+", ""], ["calendar", "Calendar"], ["workout", "Training"]].map(([l, label]) => l === "+" ? /* @__PURE__ */ React.createElement("button", { key: l, className: "tab-add", onClick: () => setCapOpen(true), "aria-label": "Capture a thought" }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 24 })) : /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: l,
+      className: (l === "tasks" ? inTasks : active === l) ? "on" : "",
+      "aria-current": (l === "tasks" ? inTasks : active === l) ? "page" : void 0,
+      onClick: () => go(l === "tasks" ? "next" : l)
+    },
+    /* @__PURE__ */ React.createElement(Ico, { n: l === "tasks" ? "next" : l, s: 22 }),
+    /* @__PURE__ */ React.createElement("span", null, label),
+    l === "tasks" && counts.inbox > 0 && /* @__PURE__ */ React.createElement("i", { "aria-label": counts.inbox + " in the Inbox" })
+  )))), navOpen && /* @__PURE__ */ React.createElement("div", { className: "ov sheet-ov", onClick: (e) => e.target === e.currentTarget && setNavOpen(false) }, /* @__PURE__ */ React.createElement("div", { className: "sheet", role: "dialog", "aria-label": "More" }, navMore.map(navRow))), capOpen && /* @__PURE__ */ React.createElement("div", { className: "ov sheet-ov", onClick: (e) => e.target === e.currentTarget && setCapOpen(false) }, /* @__PURE__ */ React.createElement("form", { className: "sheet", role: "dialog", "aria-label": "Capture", onSubmit: (e) => {
+    e.preventDefault();
+    if (capture.trim()) quickCapture();
+    setCapOpen(false);
+  } }, /* @__PURE__ */ React.createElement("label", { style: { display: "block", fontSize: 14, fontWeight: 600, marginBottom: 8 }, htmlFor: "cap" }, "What's on your mind?"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("input", { id: "cap", autoFocus: true, className: "in", value: capture, onChange: (e) => setCapture(e.target.value), style: { flex: 1, minWidth: 0, height: 48 } }), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri", style: { minHeight: 48 } }, "Save")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginTop: 8 } }, "Goes to your Inbox."))), /* @__PURE__ */ React.createElement(
     "input",
     {
       ref: fileInputRef,
@@ -1125,17 +1149,17 @@ function App() {
     alignItems: "center",
     gap: 12,
     padding: "10px 14px",
-    background: "#1e293b",
-    color: "#f1f5f9",
+    background: "var(--ink)",
+    color: "var(--bg)",
     borderRadius: 10,
     boxShadow: "0 10px 30px rgba(0,0,0,.3)",
-    fontSize: 12,
+    fontSize: 13,
     maxWidth: "92vw"
   } }, /* @__PURE__ */ React.createElement("span", null, "🔄 A new version is ready."), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => window.location.reload(),
-      style: { padding: "5px 12px", background: "#6366f1", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer", fontSize: 12, fontWeight: 700 }
+      style: { padding: "5px 12px", background: "var(--accent)", color: "var(--on-accent)", border: "none", borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: 700 }
     },
     "Reload"
   ), /* @__PURE__ */ React.createElement(
@@ -1143,14 +1167,14 @@ function App() {
     {
       onClick: () => setUpdateReady(false),
       title: "Dismiss",
-      style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 16, lineHeight: 1, padding: "0 2px" }
+      style: { background: "none", border: "none", cursor: "pointer", color: "var(--muted)", fontSize: 16, lineHeight: 1, padding: "0 2px" }
     },
     "×"
   )));
 }
 function DoneView({ items, pnameOf, archiveCount, onRestore, del }) {
   const [groupBy, setGroupBy] = useState("time");
-  const archiveNote = archiveCount > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#94a3b8", padding: "10px 2px 0" } }, "🗄 ", archiveCount, " older item", archiveCount !== 1 ? "s" : "", " in the archive (rotated out after ", ARCHIVE_DAYS, " days — included in backup files).");
+  const archiveNote = archiveCount > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", padding: "10px 2px 0" } }, "🗄 ", archiveCount, " older item", archiveCount !== 1 ? "s" : "", " in the archive (rotated out after ", ARCHIVE_DAYS, " days — included in backup files).");
   if (items.length === 0) return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(EmptyState, { list: "done" }), archiveNote);
   const groups = groupBy === "time" ? doneByTime(items) : doneByProject(items, pnameOf);
   return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginBottom: 12 } }, [["time", "By date"], ["project", "By project"]].map(([g, lbl]) => /* @__PURE__ */ React.createElement("button", { key: g, onClick: () => setGroupBy(g), className: "chip" + (groupBy === g ? " on" : "") }, lbl))), groups.map((g) => /* @__PURE__ */ React.createElement(
@@ -1176,18 +1200,18 @@ function DoneGroup({ group, pnameOf, onRestore, onDelete }) {
         gap: 8,
         width: "100%",
         padding: "7px 12px",
-        background: "#f8fafc",
-        border: "1px solid #e2e8f0",
+        background: "var(--bg)",
+        border: "1px solid var(--line)",
         borderRadius: 8,
         cursor: "pointer",
         textAlign: "left",
         marginBottom: open ? 6 : 0
       }
     },
-    /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontSize: 11, fontWeight: 700, color: "#475569" } }, group.label),
-    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, color: "#94a3b8" } }, group.items.length, " item", group.items.length !== 1 ? "s" : ""),
-    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 9, color: "#94a3b8", display: "inline-block", transition: "transform .15s", transform: open ? "rotate(180deg)" : "none" } }, "▼")
-  ), open && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5, paddingLeft: 4 } }, group.items.map((item) => /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontSize: 12, fontWeight: 700, color: "var(--muted)" } }, group.label),
+    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "var(--muted)" } }, group.items.length, " item", group.items.length !== 1 ? "s" : ""),
+    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "var(--muted)", display: "inline-block", transition: "transform .15s", transform: open ? "rotate(180deg)" : "none" } }, "▼")
+  ), open && /* @__PURE__ */ React.createElement("div", { className: "panel" }, group.items.map((item) => /* @__PURE__ */ React.createElement(
     ItemCard,
     {
       key: item.id,
@@ -1221,7 +1245,7 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
       resetStalled();
     }
   };
-  const defineForm = /* @__PURE__ */ React.createElement("div", { style: { background: "#f5f3ff", border: "1px solid #ddd6fe", borderRadius: 8, padding: "10px 12px", marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 600, color: "#4338ca", marginBottom: 6 } }, "Next action for ", /* @__PURE__ */ React.createElement("em", null, proj.title)), /* @__PURE__ */ React.createElement(
+  const defineForm = /* @__PURE__ */ React.createElement("div", { style: { background: "var(--accent-soft)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: "var(--accent)", marginBottom: 6 } }, "Next action for ", /* @__PURE__ */ React.createElement("em", null, proj.title)), /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -1231,7 +1255,7 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
         if (e.key === "Enter" && !e.nativeEvent.isComposing) addAction();
       },
       placeholder: "What is the very next physical action?",
-      style: { width: "100%", padding: "7px 9px", border: "1px solid #c4b5fd", borderRadius: 7, fontSize: 12, outline: "none", marginBottom: 6 }
+      style: { width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 13, outline: "none", marginBottom: 6 }
     }
   ), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 8 } }, /* @__PURE__ */ React.createElement(
     "select",
@@ -1239,7 +1263,7 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
       value: naCtx,
       onChange: (e) => setNaCtx(e.target.value),
       "aria-label": "Context",
-      style: { padding: "6px 8px", border: "1px solid #c4b5fd", borderRadius: 7, fontSize: 11, background: "#fff" }
+      style: { padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, background: "var(--surface)" }
     },
     ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))
   ), /* @__PURE__ */ React.createElement(
@@ -1249,31 +1273,31 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
       value: naDue,
       onChange: (e) => setNaDue(e.target.value),
       "aria-label": "Due date",
-      style: { padding: "6px 8px", border: "1px solid #c4b5fd", borderRadius: 7, fontSize: 11 }
+      style: { padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }
     }
   )), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: addAction,
       disabled: !naTitle.trim(),
-      style: { flex: 1, padding: "7px", background: naTitle.trim() ? "#6366f1" : "#e2e8f0", color: naTitle.trim() ? "#fff" : "#94a3b8", border: "none", borderRadius: 7, cursor: naTitle.trim() ? "pointer" : "default", fontSize: 12, fontWeight: 600 }
+      style: { flex: 1, padding: "7px", background: naTitle.trim() ? "var(--accent)" : "var(--line)", color: naTitle.trim() ? "var(--on-accent)" : "var(--muted)", border: "none", borderRadius: 7, cursor: naTitle.trim() ? "pointer" : "default", fontSize: 13, fontWeight: 600 }
     },
     "✓ Add action"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: resetStalled,
-      style: { padding: "7px 12px", background: "transparent", border: "1px solid #ddd6fe", borderRadius: 7, cursor: "pointer", fontSize: 12, color: "#6366f1" }
+      style: { padding: "7px 12px", background: "transparent", border: "1px solid var(--line)", borderRadius: 7, cursor: "pointer", fontSize: 13, color: "var(--accent)" }
     },
     "Cancel"
   )));
-  return /* @__PURE__ */ React.createElement("div", { style: { border: `1px solid ${stalled ? "#fcd34d" : "#e2e8f0"}`, borderRadius: 10, overflow: "hidden", marginBottom: 8, background: "#fff" } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { border: `1px solid ${stalled ? "var(--now)" : "var(--line)"}`, borderRadius: 10, overflow: "hidden", marginBottom: 8, background: "var(--surface)" } }, /* @__PURE__ */ React.createElement(
     "div",
     {
       onClick: () => setOpen((o) => !o),
-      style: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "11px 14px", background: stalled ? "#fffbeb" : "#f8fafc", cursor: "pointer", gap: 10 }
+      style: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "11px 14px", background: stalled ? "var(--now-soft)" : "var(--bg)", cursor: "pointer", gap: 10 }
     },
-    /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 7 } }, "📋 ", proj.title, stalled && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, background: "#fef9c3", color: "#92400e", padding: "1px 7px", borderRadius: 20, fontWeight: 700 } }, "⚠️ stalled"), delegated && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, background: "#eff6ff", color: "#1e40af", padding: "1px 7px", borderRadius: 20, fontWeight: 700 } }, "⏳ waiting")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 2 } }, actions.length, " active action", actions.length !== 1 ? "s" : "", waiting.length ? ` · ${waiting.length} waiting` : "", proj.dueDate ? ` · 📅 ${proj.dueDate}` : "")),
+    /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600, fontSize: 14, display: "flex", alignItems: "center", gap: 7 } }, proj.title, stalled && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, background: "var(--now-soft)", color: "var(--now)", padding: "1px 7px", borderRadius: 20, fontWeight: 700 } }, "⚠️ stalled"), delegated && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, background: "var(--accent-soft)", color: "var(--accent)", padding: "1px 7px", borderRadius: 20, fontWeight: 700 } }, "⏳ waiting")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 2 } }, actions.length, " active action", actions.length !== 1 ? "s" : "", waiting.length ? ` · ${waiting.length} waiting` : "", proj.dueDate ? ` · 📅 ${proj.dueDate}` : "")),
     onAiBreakdown && /* @__PURE__ */ React.createElement(
       "button",
       {
@@ -1283,60 +1307,60 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
         },
         title: "Ask Claude for the next action",
         className: "ibtn",
-        style: { fontSize: 13 }
+        style: { fontSize: 14 }
       },
       "✨"
     ),
     onEdit && /* @__PURE__ */ React.createElement("button", { onClick: (e) => {
       e.stopPropagation();
       onEdit();
-    }, title: "Edit", className: "ibtn", style: { fontSize: 13 } }, "✎"),
-    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#94a3b8", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" } }, "▼")
-  ), open && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 14px", borderTop: "1px solid #e2e8f0" } }, stalled ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#92400e", background: "#fffbeb", padding: "7px 10px", borderRadius: 7, marginBottom: 10 } }, "No active next action — how do you want to handle this project?"), stalledPhase === null && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 8 } }, /* @__PURE__ */ React.createElement(
+    }, title: "Edit", className: "ibtn", style: { fontSize: 14 } }, "✎"),
+    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" } }, "▼")
+  ), open && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 14px", borderTop: "1px solid var(--line)" } }, stalled ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--now)", background: "var(--now-soft)", padding: "7px 10px", borderRadius: 7, marginBottom: 10 } }, "No active next action — how do you want to handle this project?"), stalledPhase === null && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 8 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setStalledPhase("define"),
-      style: { padding: "9px 10px", background: "#f5f3ff", border: "1.5px solid #6366f1", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#4338ca", textAlign: "left" }
+      style: { padding: "9px 10px", background: "var(--accent-soft)", border: "1.5px solid var(--accent)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--accent)", textAlign: "left" }
     },
     "⚡ Define next action",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#6366f1", marginTop: 1 } }, "Keep it moving")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 1 } }, "Keep it moving")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => {
         onStalledDecision("close", proj, null);
       },
-      style: { padding: "9px 10px", background: "#f0fdf4", border: "1.5px solid #10b981", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#065f46", textAlign: "left" }
+      style: { padding: "9px 10px", background: "var(--ok-soft)", border: "1.5px solid var(--ok)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--ok)", textAlign: "left" }
     },
     "🎉 Mark complete",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#10b981", marginTop: 1 } }, "Outcome achieved")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--ok)", marginTop: 1 } }, "Outcome achieved")
   ), onAiBreakdown && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onAiBreakdown(proj),
-      style: { padding: "9px 10px", background: "#faf5ff", border: "1.5px solid #c4b5fd", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#5b21b6", textAlign: "left" }
+      style: { padding: "9px 10px", background: "var(--accent-soft)", border: "1.5px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--accent)", textAlign: "left" }
     },
     "✨ Ask Claude",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#8b5cf6", marginTop: 1 } }, "Name the very next action")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 1 } }, "Name the very next action")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setStalledPhase("waiting"),
-      style: { padding: "9px 10px", background: "#eff6ff", border: "1.5px solid #93c5fd", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#1e40af", textAlign: "left" }
+      style: { padding: "9px 10px", background: "var(--accent-soft)", border: "1.5px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--accent)", textAlign: "left" }
     },
     "⏳ Waiting for…",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#3b82f6", marginTop: 1 } }, "Ball is in someone else's court")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 1 } }, "Ball is in someone else's court")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => {
         onStalledDecision("someday", proj, null);
       },
-      style: { padding: "9px 10px", background: "#f8fafc", border: "1.5px solid #94a3b8", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#475569", textAlign: "left" }
+      style: { padding: "9px 10px", background: "var(--bg)", border: "1.5px solid var(--muted)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--muted)", textAlign: "left" }
     },
     "💤 Someday/Maybe",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#64748b", marginTop: 1 } }, "Not a priority now")
-  )), stalledPhase === "define" && defineForm, stalledPhase === "waiting" && /* @__PURE__ */ React.createElement("div", { style: { background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "10px 12px", marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 600, color: "#1e40af", marginBottom: 6 } }, "What are you waiting for?"), /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--muted)", marginTop: 1 } }, "Not a priority now")
+  )), stalledPhase === "define" && defineForm, stalledPhase === "waiting" && /* @__PURE__ */ React.createElement("div", { style: { background: "var(--accent-soft)", border: "1px solid var(--accent-soft)", borderRadius: 8, padding: "10px 12px", marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: "var(--accent)", marginBottom: 6 } }, "What are you waiting for?"), /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -1349,7 +1373,7 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
         }
       },
       placeholder: "e.g. John's approval on the proposal",
-      style: { width: "100%", padding: "7px 9px", border: "1px solid #93c5fd", borderRadius: 7, fontSize: 12, outline: "none", marginBottom: 8 }
+      style: { width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 13, outline: "none", marginBottom: 8 }
     }
   ), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
     "button",
@@ -1361,51 +1385,51 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
         }
       },
       disabled: !waitTxt.trim(),
-      style: { flex: 1, padding: "7px", background: waitTxt.trim() ? "#3b82f6" : "#e2e8f0", color: waitTxt.trim() ? "#fff" : "#94a3b8", border: "none", borderRadius: 7, cursor: waitTxt.trim() ? "pointer" : "default", fontSize: 12, fontWeight: 600 }
+      style: { flex: 1, padding: "7px", background: waitTxt.trim() ? "var(--accent)" : "var(--line)", color: waitTxt.trim() ? "var(--on-accent)" : "var(--muted)", border: "none", borderRadius: 7, cursor: waitTxt.trim() ? "pointer" : "default", fontSize: 13, fontWeight: 600 }
     },
     "⏳ Add to Waiting For"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: resetStalled,
-      style: { padding: "7px 12px", background: "transparent", border: "1px solid #bfdbfe", borderRadius: 7, cursor: "pointer", fontSize: 12, color: "#3b82f6" }
+      style: { padding: "7px 12px", background: "transparent", border: "1px solid var(--accent-soft)", borderRadius: 7, cursor: "pointer", fontSize: 13, color: "var(--accent)" }
     },
     "Cancel"
-  )))) : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5 } }, actions.map((a) => /* @__PURE__ */ React.createElement("div", { key: a.id, style: { display: "flex", alignItems: "flex-start", gap: 8, padding: "7px 8px", background: "#f8fafc", borderRadius: 7, border: "1px solid #e2e8f0" } }, /* @__PURE__ */ React.createElement(
+  )))) : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5 } }, actions.map((a) => /* @__PURE__ */ React.createElement("div", { key: a.id, style: { display: "flex", alignItems: "flex-start", gap: 8, padding: "7px 8px", background: "var(--bg)", borderRadius: 7, border: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onCompleteAction("next", a.id),
-      style: { width: 17, height: 17, borderRadius: "50%", border: "2px solid #cbd5e1", background: "#fff", cursor: "pointer", flexShrink: 0, marginTop: 1 },
-      onMouseEnter: (e) => e.target.style.borderColor = "#6366f1",
-      onMouseLeave: (e) => e.target.style.borderColor = "#cbd5e1"
+      style: { width: 17, height: 17, borderRadius: "50%", border: "2px solid var(--control)", background: "var(--surface)", cursor: "pointer", flexShrink: 0, marginTop: 1 },
+      onMouseEnter: (e) => e.target.style.borderColor = "var(--accent)",
+      onMouseLeave: (e) => e.target.style.borderColor = "var(--control)"
     }
-  ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 500, wordBreak: "break-word" } }, a.title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 3, flexWrap: "wrap" } }, a.context && a.context !== "@anywhere" && /* @__PURE__ */ React.createElement(Tag, { bg: "#ede9fe", c: "#5b21b6" }, a.context), a.dueDate && /* @__PURE__ */ React.createElement(Tag, { bg: isOver(a.dueDate) ? "#fef2f2" : "#f0fdf4", c: isOver(a.dueDate) ? "#b91c1c" : "#166534" }, isOver(a.dueDate) ? "⚠️ " : "📅 ", dueLabel(a.dueDate, a.dueTime)))), onEditAction && /* @__PURE__ */ React.createElement("button", { onClick: () => onEditAction("next", a), title: "Edit", "aria-label": "Edit: " + a.title, className: "ibtn", style: { fontSize: 13 } }, "✎"), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 500, wordBreak: "break-word" } }, a.title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 3, flexWrap: "wrap" } }, a.context && a.context !== "@anywhere" && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--accent-soft)", c: "var(--accent)" }, a.context), a.dueDate && /* @__PURE__ */ React.createElement(Tag, { bg: isOver(a.dueDate) ? "var(--red-soft)" : "var(--ok-soft)", c: isOver(a.dueDate) ? "var(--red)" : "var(--ok)" }, isOver(a.dueDate) ? "⚠️ " : "📅 ", dueLabel(a.dueDate, a.dueTime)))), onEditAction && /* @__PURE__ */ React.createElement("button", { onClick: () => onEditAction("next", a), title: "Edit", "aria-label": "Edit: " + a.title, className: "ibtn", style: { fontSize: 14 } }, "✎"), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onDeleteAction("next", a.id),
       "aria-label": "Delete: " + a.title,
-      style: { background: "none", border: "none", cursor: "pointer", color: "#cbd5e1", fontSize: 15, lineHeight: 1 },
-      onMouseEnter: (e) => e.target.style.color = "#ef4444",
-      onMouseLeave: (e) => e.target.style.color = "#cbd5e1"
+      style: { background: "none", border: "none", cursor: "pointer", color: "var(--control)", fontSize: 15, lineHeight: 1 },
+      onMouseEnter: (e) => e.target.style.color = "var(--red)",
+      onMouseLeave: (e) => e.target.style.color = "var(--control)"
     },
     "×"
-  ))), waiting.map((w) => /* @__PURE__ */ React.createElement("div", { key: w.id, style: { display: "flex", alignItems: "flex-start", gap: 8, padding: "7px 8px", background: "#fffbeb", borderRadius: 7, border: "1px solid #fde68a" } }, /* @__PURE__ */ React.createElement(
+  ))), waiting.map((w) => /* @__PURE__ */ React.createElement("div", { key: w.id, style: { display: "flex", alignItems: "flex-start", gap: 8, padding: "7px 8px", background: "var(--now-soft)", borderRadius: 7, border: "1px solid var(--now)" } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onCompleteAction("waiting", w.id),
       title: "Received / resolved",
-      style: { width: 17, height: 17, borderRadius: "50%", border: "2px solid #fcd34d", background: "#fff", cursor: "pointer", flexShrink: 0, marginTop: 1 },
-      onMouseEnter: (e) => e.target.style.borderColor = "#f59e0b",
-      onMouseLeave: (e) => e.target.style.borderColor = "#fcd34d"
+      style: { width: 17, height: 17, borderRadius: "50%", border: "2px solid var(--now)", background: "var(--surface)", cursor: "pointer", flexShrink: 0, marginTop: 1 },
+      onMouseEnter: (e) => e.target.style.borderColor = "var(--now)",
+      onMouseLeave: (e) => e.target.style.borderColor = "var(--now)"
     }
-  ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 500, wordBreak: "break-word" } }, "⏳ ", w.title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 3, flexWrap: "wrap" } }, w.waitingFor && /* @__PURE__ */ React.createElement(Tag, { bg: "#fffbeb", c: "#b45309" }, "👤 ", w.waitingFor), w.dueDate && /* @__PURE__ */ React.createElement(Tag, { bg: isOver(w.dueDate) ? "#fef2f2" : "#f0fdf4", c: isOver(w.dueDate) ? "#b91c1c" : "#166534" }, isOver(w.dueDate) ? "⚠️ " : "📅 ", dueLabel(w.dueDate, w.dueTime)))), onEditAction && /* @__PURE__ */ React.createElement("button", { onClick: () => onEditAction("waiting", w), title: "Edit", "aria-label": "Edit: " + w.title, className: "ibtn", style: { fontSize: 13 } }, "✎"), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 500, wordBreak: "break-word" } }, "⏳ ", w.title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 3, flexWrap: "wrap" } }, w.waitingFor && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--now-soft)", c: "var(--now)" }, "👤 ", w.waitingFor), w.dueDate && /* @__PURE__ */ React.createElement(Tag, { bg: isOver(w.dueDate) ? "var(--red-soft)" : "var(--ok-soft)", c: isOver(w.dueDate) ? "var(--red)" : "var(--ok)" }, isOver(w.dueDate) ? "⚠️ " : "📅 ", dueLabel(w.dueDate, w.dueTime)))), onEditAction && /* @__PURE__ */ React.createElement("button", { onClick: () => onEditAction("waiting", w), title: "Edit", "aria-label": "Edit: " + w.title, className: "ibtn", style: { fontSize: 14 } }, "✎"), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onDeleteAction("waiting", w.id),
       "aria-label": "Delete: " + w.title,
-      style: { background: "none", border: "none", cursor: "pointer", color: "#cbd5e1", fontSize: 15, lineHeight: 1 },
-      onMouseEnter: (e) => e.target.style.color = "#ef4444",
-      onMouseLeave: (e) => e.target.style.color = "#cbd5e1"
+      style: { background: "none", border: "none", cursor: "pointer", color: "var(--control)", fontSize: 15, lineHeight: 1 },
+      onMouseEnter: (e) => e.target.style.color = "var(--red)",
+      onMouseLeave: (e) => e.target.style.color = "var(--control)"
     },
     "×"
   ))), stalledPhase === "define" ? defineForm : /* @__PURE__ */ React.createElement("button", { onClick: () => setStalledPhase("define"), className: "btn btn-ghost btn-sm", style: { alignSelf: "flex-start" } }, "+ Next action")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 10 } }, !stalled && /* @__PURE__ */ React.createElement(
@@ -1413,7 +1437,7 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
     {
       onClick: () => onStalledDecision("close", proj, null),
       title: "The outcome is achieved: move the project to Done",
-      style: { flex: 1, padding: "6px", background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 7, cursor: "pointer", fontSize: 11, fontWeight: 600, color: "#166534" }
+      style: { flex: 1, padding: "6px", background: "var(--ok-soft)", border: "1px solid var(--ok)", borderRadius: 7, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--ok)" }
     },
     "🎉 Mark complete"
   ), /* @__PURE__ */ React.createElement(
@@ -1426,21 +1450,21 @@ function ProjCard({ proj, actions, waiting, ctxs, onDelete, onEdit, onEditAction
           setTimeout(() => setSure(false), 4e3);
         }
       },
-      style: { flex: 1, padding: "6px", background: sure ? "#fef2f2" : "transparent", border: `1px ${sure ? "solid" : "dashed"} #fca5a5`, borderRadius: 7, cursor: "pointer", fontSize: 11, color: "#ef4444", fontWeight: sure ? 700 : 400 }
+      style: { flex: 1, padding: "6px", background: sure ? "var(--red-soft)" : "transparent", border: `1px ${sure ? "solid" : "dashed"} var(--red)`, borderRadius: 7, cursor: "pointer", fontSize: 12, color: "var(--red)", fontWeight: sure ? 700 : 400 }
     },
     sure ? "Click again to remove it for good" : "Remove project"
   ))));
 }
 function DeferredSection({ count, children }) {
   const [open, setOpen] = useState(false);
-  return /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, border: "1px dashed #cbd5e1", borderRadius: 9, background: "#fafafa" } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, border: "1px dashed var(--control)", borderRadius: 9, background: "var(--bg)" } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setOpen((o) => !o),
-      style: { width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "9px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, color: "#64748b" }
+      style: { width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "9px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, color: "var(--muted)" }
     },
     /* @__PURE__ */ React.createElement("span", null, "⏳ Scheduled to start later · ", count),
-    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 9 } }, open ? "▲" : "▼")
+    /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11 } }, open ? "▲" : "▼")
   ), open && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6, padding: "0 10px 10px" } }, children));
 }
 function ItemCard({ item, list, pname, onComplete, onDelete, onProcess, onRestore, onMove, onPromote, onToggleFocus, onStartPomo, onEdit, focused, currentList }) {
@@ -1474,152 +1498,31 @@ function ItemCard({ item, list, pname, onComplete, onDelete, onProcess, onRestor
     };
   }, [showMove]);
   const ov = isOver(item.dueDate) && list !== "done";
-  const displayTitle = item.title;
   const MOVE_TARGETS = { next: ["waiting", "someday", "reference"], waiting: ["next", "someday"], someday: ["next", "waiting", "projects"], projects: ["next", "waiting", "someday"], reference: ["next", "someday"] };
   const targets = onMove ? MOVE_TARGETS[currentList] || [] : [];
-  const targetLabel = { next: "Next Actions", waiting: "Waiting For", someday: "Someday/Maybe", projects: "Projects", reference: "Reference" };
-  return /* @__PURE__ */ React.createElement("div", { className: "item-card", style: { background: "#fff", borderRadius: 9, padding: "11px 14px", border: `1px solid ${ov ? "#fca5a5" : "#e2e8f0"}`, display: "flex", alignItems: "flex-start", gap: 10, opacity: list === "done" ? 0.55 : 1, position: "relative" } }, list !== "inbox" && list !== "done" && /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: onComplete,
-      className: "tick",
-      title: "Mark done",
-      "aria-label": "Mark done: " + item.title,
-      style: { width: 18, height: 18, borderRadius: "50%", border: "2px solid #cbd5e1", background: "#fff", cursor: "pointer", flexShrink: 0, marginTop: 2 },
-      onMouseEnter: (e) => e.target.style.borderColor = "#6366f1",
-      onMouseLeave: (e) => e.target.style.borderColor = "#cbd5e1"
-    }
-  ), list === "inbox" && /* @__PURE__ */ React.createElement("div", { style: { width: 18, flexShrink: 0 } }), list === "done" && /* @__PURE__ */ React.createElement("div", { style: { width: 18, height: 18, borderRadius: "50%", background: "#6366f1", flexShrink: 0, marginTop: 2, display: "flex", alignItems: "center", justifyContent: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { color: "#fff", fontSize: 9 } }, "✓")), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, pname && list !== "projects" && /* @__PURE__ */ React.createElement("div", { className: "item-proj", style: { fontSize: 10, color: "#7c3aed", fontWeight: 600, marginBottom: 2 } }, "📋 ", pname), /* @__PURE__ */ React.createElement("div", { className: "item-title", style: { fontSize: 13, fontWeight: 500, textDecoration: list === "done" ? "line-through" : "none", color: list === "done" ? "#94a3b8" : "#1e293b", wordBreak: "break-word" } }, displayTitle), item.note && /* @__PURE__ */ React.createElement("div", { className: "note" }, item.note), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 4, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement(ItemTags, { item, ov, wait: list === "waiting" }))), /* @__PURE__ */ React.createElement("div", { className: "row-acts", style: { display: "flex", gap: 8, flexShrink: 0, alignItems: "center" } }, onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: onStartPomo, title: "Start a pomodoro", "aria-label": "Start a pomodoro", className: "ibtn", style: { fontSize: 13 } }, "🍅"), onProcess && /* @__PURE__ */ React.createElement("button", { onClick: onProcess, style: { padding: "3px 8px", background: "#6366f1", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer", fontSize: 10, fontWeight: 700 } }, "Process"), onRestore && /* @__PURE__ */ React.createElement("button", { onClick: onRestore, style: { padding: "3px 8px", background: "#f1f5f9", color: "#475569", border: "1px solid #e2e8f0", borderRadius: 5, cursor: "pointer", fontSize: 10 } }, "Restore"), onToggleFocus && /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: onToggleFocus,
-      title: focused ? "Remove from today's focus" : "Focus for today",
-      style: { background: "none", border: "none", cursor: "pointer", color: focused ? "#f59e0b" : "#94a3b8", fontSize: 15, lineHeight: 1, padding: "0 1px" }
-    },
-    focused ? "★" : "☆"
-  ), onEdit && /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: onEdit,
-      title: "Edit",
-      style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 13, lineHeight: 1, padding: "0 2px" },
-      onMouseEnter: (e) => e.target.style.color = "#6366f1",
-      onMouseLeave: (e) => e.target.style.color = "#94a3b8"
-    },
-    "✎"
-  ), (targets.length > 0 || onPromote) && /* @__PURE__ */ React.createElement("div", { ref: moveRef, style: { position: "relative" } }, /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      ref: btnRef,
-      onClick: () => showMove ? setMenuPos(null) : openMenu(),
-      style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 13, lineHeight: 1, padding: "0 2px" },
-      title: "Move to…"
-    },
-    "⇄"
-  ), showMove && ReactDOM.createPortal(
-    /* @__PURE__ */ React.createElement("div", { ref: menuRef, style: { position: "fixed", top: menuPos.top, bottom: menuPos.bottom, right: menuPos.right, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.12)", zIndex: 300, minWidth: 160, overflow: "hidden" } }, targets.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: "#94a3b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".8px", padding: "7px 12px 4px" } }, "Move to"), targets.map((t) => /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        key: t,
-        onClick: () => {
-          onMove(t);
-          setMenuPos(null);
-        },
-        style: { display: "block", width: "100%", padding: "7px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, textAlign: "left", color: "#1e293b" },
-        onMouseEnter: (e) => e.currentTarget.style.background = "#f1f5f9",
-        onMouseLeave: (e) => e.currentTarget.style.background = "none"
-      },
-      targetLabel[t]
-    ))), onPromote && /* @__PURE__ */ React.createElement(React.Fragment, null, targets.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { height: 1, background: "#f1f5f9", margin: "3px 0" } }), /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        onClick: () => {
-          onPromote();
-          setMenuPos(null);
-        },
-        style: { display: "block", width: "100%", padding: "7px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12, textAlign: "left", color: "#4338ca", fontWeight: 600 },
-        onMouseEnter: (e) => e.currentTarget.style.background = "#f5f3ff",
-        onMouseLeave: (e) => e.currentTarget.style.background = "none"
-      },
-      "📋 Make into project"
-    ))),
+  return /* @__PURE__ */ React.createElement("div", { className: "item-card row" + (list === "done" ? " is-done" : "") }, list === "done" ? /* @__PURE__ */ React.createElement("span", { className: "tick on" }, /* @__PURE__ */ React.createElement(Ico, { n: "done", s: 18 })) : list !== "inbox" && /* @__PURE__ */ React.createElement("button", { onClick: onComplete, className: "tick", title: "Mark done", "aria-label": "Mark done: " + item.title }), /* @__PURE__ */ React.createElement("div", { className: "row-main", onClick: onEdit || void 0, style: onEdit ? { cursor: "pointer" } : void 0 }, /* @__PURE__ */ React.createElement("span", { className: "item-title" }, item.title.replace(/^🏋️\s*/, "")), item.note && /* @__PURE__ */ React.createElement("div", { className: "note" }, item.note), /* @__PURE__ */ React.createElement(ItemTags, { item, ov, wait: list === "waiting", pname: list !== "projects" ? pname : null })), /* @__PURE__ */ React.createElement("div", { className: "row-acts" }, onRestore && /* @__PURE__ */ React.createElement("button", { onClick: onRestore, className: "btn btn-ghost btn-sm" }, "Restore"), onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: onStartPomo, title: "Start a pomodoro", "aria-label": "Start a pomodoro", className: "ibtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "timer" })), onToggleFocus && /* @__PURE__ */ React.createElement(StarBtn, { on: focused, title: item.title, onClick: onToggleFocus }), /* @__PURE__ */ React.createElement("div", { ref: moveRef, style: { position: "relative" } }, /* @__PURE__ */ React.createElement("button", { ref: btnRef, onClick: () => showMove ? setMenuPos(null) : openMenu(), className: "ibtn", title: "More", "aria-label": "More: " + item.title, "aria-expanded": showMove }, /* @__PURE__ */ React.createElement(Ico, { n: "more" })), showMove && ReactDOM.createPortal(
+    /* @__PURE__ */ React.createElement("div", { ref: menuRef, className: "menu", style: { top: menuPos.top, bottom: menuPos.bottom, right: menuPos.right } }, onEdit && /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      onEdit();
+      setMenuPos(null);
+    } }, "Edit"), targets.map((t) => /* @__PURE__ */ React.createElement("button", { key: t, onClick: () => {
+      onMove(t);
+      setMenuPos(null);
+    } }, "Move to ", META[t].label)), onPromote && /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      onPromote();
+      setMenuPos(null);
+    } }, "Make into project"), /* @__PURE__ */ React.createElement("button", { className: "late", onClick: () => {
+      setMenuPos(null);
+      onDelete();
+    } }, "Delete")),
     document.body
-  )), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: onDelete,
-      title: "Delete (Undo brings it back)",
-      "aria-label": "Delete: " + item.title,
-      style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 16, lineHeight: 1 },
-      onMouseEnter: (e) => e.target.style.color = "#ef4444",
-      onMouseLeave: (e) => e.target.style.color = "#94a3b8"
-    },
-    "×"
-  )));
+  ))));
 }
-function TodayView({ items, todayISO, pnameOf, reviewDue, daysSinceReview, onComplete, onToggleFocus, onStartPomo, onGoto, onEdit }) {
-  const dateLabel = (/* @__PURE__ */ new Date(todayISO + "T00:00")).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const [hideReview, setHideReview] = useState(false);
+function TodayView({ items, archive, todayISO, pnameOf, reviewDue, onComplete, onToggleFocus, onStartPomo, onGoto, onEdit }) {
   const rows = todayRows(items, todayISO);
-  const overdue = rows.filter((r) => r._kind === "overdue");
-  const focus = rows.filter((r) => r._kind === "focus");
-  const due = rows.filter((r) => r._kind === "due");
-  const started = rows.filter((r) => r._kind === "started");
-  const total = rows.length;
-  const pomoToday = pomoTally(items, todayISO, todayISO), pomoLast = pomoLastDay(items, todayISO);
-  const lastLabel = pomoLast && (pomoLast.ago === 1 ? "yesterday" : "on " + (/* @__PURE__ */ new Date(pomoLast.day + "T12:00")).toLocaleDateString("en-US", { weekday: "long" }));
-  const Row = ({ i, ov }) => {
-    const pname = pnameOf(i);
-    const title = i.title;
-    const foc = i._list === "next" && i.focusDate === todayISO;
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "flex-start", gap: 10, padding: "11px 14px", border: `1px solid ${ov ? "#fca5a5" : "#e2e8f0"}`, borderRadius: 9, background: ov ? "#fff7f7" : "#fff" } }, i._list !== "projects" ? /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        onClick: () => onComplete(i._list, { ...i }),
-        title: "Mark done",
-        "aria-label": "Mark done: " + i.title,
-        className: "tick",
-        style: { width: 18, height: 18, borderRadius: "50%", border: "2px solid #cbd5e1", background: "#fff", cursor: "pointer", flexShrink: 0, marginTop: 1 },
-        onMouseEnter: (e) => e.target.style.borderColor = "#6366f1",
-        onMouseLeave: (e) => e.target.style.borderColor = "#cbd5e1"
-      }
-    ) : /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14, flexShrink: 0, marginTop: 1 } }, "📋"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, pname && /* @__PURE__ */ React.createElement("div", { className: "item-proj", style: { fontSize: 10, color: "#7c3aed", fontWeight: 600, marginBottom: 2 } }, "📋 ", pname), /* @__PURE__ */ React.createElement("div", { className: "item-title", style: { fontSize: 13, fontWeight: 500, wordBreak: "break-word" } }, title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 4, flexWrap: "wrap", alignItems: "center" } }, /* @__PURE__ */ React.createElement(Tag, { bg: "#eef2ff", c: "#4338ca" }, META[i._list].icon, " ", META[i._list].label), /* @__PURE__ */ React.createElement(ItemTags, { item: i, ov, wait: i._list === "waiting" }))), i._list === "next" && onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: () => onStartPomo(i), title: "Start a pomodoro", "aria-label": "Start a pomodoro", className: "ibtn", style: { fontSize: 13, flexShrink: 0 } }, "🍅"), i._list === "next" && onToggleFocus && /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        onClick: () => onToggleFocus(i.id),
-        title: foc ? "Remove from today's focus" : "Focus for today",
-        style: { background: "none", border: "none", cursor: "pointer", color: foc ? "#f59e0b" : "#94a3b8", fontSize: 15, lineHeight: 1, padding: "0 1px", flexShrink: 0 },
-        className: "ibtn"
-      },
-      foc ? "★" : "☆"
-    ), onEdit && i._list !== "projects" && /* @__PURE__ */ React.createElement("button", { onClick: () => onEdit(i._list, i), title: "Edit", className: "ibtn", style: { fontSize: 13, flexShrink: 0 } }, "✎"), /* @__PURE__ */ React.createElement("button", { onClick: () => onGoto(i._list), title: "Open " + META[i._list].label, className: "ibtn", style: { fontSize: 14, flexShrink: 0 } }, "↗"));
-  };
-  const Section = ({ label, list, ov }) => list.length === 0 ? null : /* @__PURE__ */ React.createElement("div", { style: { marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 7 } }, label, " ", /* @__PURE__ */ React.createElement("span", { style: { color: "#94a3b8" } }, "· ", list.length)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, list.map((i) => /* @__PURE__ */ React.createElement(Row, { key: i.id, i, ov: ov || i.dueDate && i.dueDate < todayISO }))));
-  return /* @__PURE__ */ React.createElement("div", null, reviewDue && !hideReview && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "10px 13px", marginBottom: 14, background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 18, flexShrink: 0 } }, "🔄"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, fontWeight: 600, color: "#92400e" } }, "Time for your Weekly Review"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#b45309", marginTop: 1 } }, daysSinceReview === null ? "You haven't run one yet — it's the habit that keeps GTD trustworthy." : `It's been ${daysSinceReview} days. A quick pass keeps your system trustworthy.`)), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => onGoto("review"),
-      style: { flexShrink: 0, padding: "6px 12px", background: "#f59e0b", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer", fontSize: 11, fontWeight: 700 }
-    },
-    "Start"
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => setHideReview(true),
-      title: "Dismiss for now",
-      className: "ibtn",
-      style: { flexShrink: 0, background: "none", border: "none", cursor: "pointer", color: "#b45309", fontSize: 16, lineHeight: 1, padding: "0 2px" }
-    },
-    "×"
-  )), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 6 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 700 } }, dateLabel), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b" } }, total, " ", total === 1 ? "item" : "items", " on deck", (pomoToday > 0 || pomoLast) && /* @__PURE__ */ React.createElement("span", { title: "Finished sessions on actions. Your last working day's number is the honest guide to how much fits today." }, " · 🍅 ", pomoToday, " today", pomoLast ? ` · ${pomoLast.count} ${lastLabel}` : ""))), total === 0 ? /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "48px 20px", color: "#94a3b8" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 38, marginBottom: 10 } }, "🎯"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600, color: "#475569" } }, "No plan for today yet."), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, marginTop: 4, marginBottom: 16 } }, "Star the next actions you'll focus on today — nothing's due or overdue."), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => onGoto("next"),
-      style: { padding: "8px 16px", background: "#6366f1", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }
-    },
-    "⚡ Pick from Next Actions"
-  )) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Section, { label: "⚠️ Overdue", list: overdue, ov: true }), /* @__PURE__ */ React.createElement(Section, { label: "🎯 Focused today", list: focus, ov: false }), /* @__PURE__ */ React.createElement(Section, { label: "📅 Due today", list: due, ov: false }), /* @__PURE__ */ React.createElement(Section, { label: "🚀 Ready to start", list: started, ov: false })));
+  const inbox = (items.inbox || []).length;
+  return /* @__PURE__ */ React.createElement("div", { className: "home" }, /* @__PURE__ */ React.createElement("div", { className: "home-main" }, /* @__PURE__ */ React.createElement(TrainingCard, { items, archive, onOpen: () => onGoto("workout") }), /* @__PURE__ */ React.createElement(PhoneCalendarCard, null), /* @__PURE__ */ React.createElement("section", { "aria-label": "Tasks" }, /* @__PURE__ */ React.createElement("h2", null, "Tasks"), rows.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "panel" }, rows.map((i) => /* @__PURE__ */ React.createElement("div", { className: "row", key: i.id }, /* @__PURE__ */ React.createElement("button", { className: "tick", onClick: () => onComplete(i._list, { ...i }), title: "Mark done", "aria-label": "Mark done: " + i.title }), /* @__PURE__ */ React.createElement("button", { className: "row-main", onClick: () => onEdit(i._list, i), title: "Edit" }, /* @__PURE__ */ React.createElement("span", { className: "item-title" }, i.title), /* @__PURE__ */ React.createElement(ItemTags, { item: i, ov: i._kind === "overdue", wait: i._list === "waiting", pname: pnameOf(i) })), i._list === "next" && /* @__PURE__ */ React.createElement("span", { className: "row-acts" }, onStartPomo && /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => onStartPomo(i), title: "Start a pomodoro", "aria-label": "Start a pomodoro: " + i.title }, /* @__PURE__ */ React.createElement(Ico, { n: "timer" })), /* @__PURE__ */ React.createElement(StarBtn, { on: i.focusDate === todayISO, title: i.title, onClick: () => onToggleFocus(i.id) }))))), /* @__PURE__ */ React.createElement("div", { className: "pick" }, rows.length === 0 && /* @__PURE__ */ React.createElement("span", null, "Nothing planned for today."), inbox > 0 && /* @__PURE__ */ React.createElement("button", { className: "link", onClick: () => onGoto("inbox") }, "Sort ", inbox, " in Inbox"), /* @__PURE__ */ React.createElement("button", { className: "link", onClick: () => onGoto("next") }, "Choose from Next")))), /* @__PURE__ */ React.createElement("div", { className: "home-side" }, /* @__PURE__ */ React.createElement(WeekCard, { items, archive, onOpen: () => onGoto("workout") }), reviewDue && /* @__PURE__ */ React.createElement("button", { className: "panel review-line", onClick: () => onGoto("review") }, /* @__PURE__ */ React.createElement(Ico, { n: "review" }), /* @__PURE__ */ React.createElement("span", null, "Weekly review is due"), /* @__PURE__ */ React.createElement("span", { className: "link" }, "Start"))));
 }
+const StarBtn = ({ on, title, onClick }) => /* @__PURE__ */ React.createElement("button", { className: "ibtn star" + (on ? " on" : ""), onClick, "aria-pressed": !!on, title: on ? "Remove from Today" : "Do today", "aria-label": (on ? "Remove from Today: " : "Do today: ") + title }, /* @__PURE__ */ React.createElement(Ico, { n: "star", fill: on }));
 function PhoneCalendarCard() {
   const can = typeof AndroidWidget !== "undefined" && AndroidWidget && AndroidWidget.calendar;
   const read = () => {
@@ -1648,13 +1551,13 @@ function PhoneCalendarCard() {
   if (!events) return /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", style: { width: "100%", minHeight: 44, marginBottom: 14 }, onClick: () => AndroidWidget.askCalendar() }, "🗓 Show my calendar here");
   const today = events.filter((e) => e.day === 0), list = (today.length ? today : events).slice(0, 5);
   const time = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: { marginBottom: 4 } }, today.length || !list.length ? "Rest of today" : "Tomorrow"), !list.length && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)" } }, "Nothing else on your calendar."), list.map((e, k) => {
+  return /* @__PURE__ */ React.createElement("section", null, /* @__PURE__ */ React.createElement("h2", null, today.length || !list.length ? "Coming up" : "Tomorrow"), /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "8px 14px" } }, !list.length && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, color: "var(--muted)" } }, "Nothing else on your calendar."), list.map((e, k) => {
     const on = !e.allDay && e.begin <= Date.now();
-    return /* @__PURE__ */ React.createElement("div", { key: k, style: { display: "flex", gap: 10, padding: "5px 0", fontSize: 14, fontWeight: on ? 600 : 400 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 100, whiteSpace: "nowrap", flexShrink: 0, color: on ? "var(--indigo)" : "var(--muted)", fontVariantNumeric: "tabular-nums" } }, e.allDay ? "All day" : time(e.begin) + "–" + time(e.end)), /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, e.title || "(No title)"));
-  }), (today.length ? today : events).length > 5 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 2 } }, "+", (today.length ? today : events).length - 5, " more"));
+    return /* @__PURE__ */ React.createElement("div", { key: k, style: { display: "flex", gap: 10, padding: "5px 0", fontSize: 14, fontWeight: on ? 600 : 400 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 100, whiteSpace: "nowrap", flexShrink: 0, color: on ? "var(--accent)" : "var(--muted)", fontVariantNumeric: "tabular-nums" } }, e.allDay ? "All day" : time(e.begin) + "–" + time(e.end)), /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, e.title || "(No title)"));
+  }), (today.length ? today : events).length > 5 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginTop: 2 } }, "+", (today.length ? today : events).length - 5, " more")));
 }
 function DateClash({ start, due }) {
-  return datesClash(start, due) ? /* @__PURE__ */ React.createElement("div", { role: "alert", style: { fontSize: 11, color: "#b91c1c", marginTop: 3 } }, "Due is before the start date.") : null;
+  return datesClash(start, due) ? /* @__PURE__ */ React.createElement("div", { role: "alert", style: { fontSize: 12, color: "var(--red)", marginTop: 3 } }, "Due is before the start date.") : null;
 }
 function PomoBar({ pomo, config, compact, onStop, onBreak, onSkip, onNext, onCapture }) {
   const [, setNow] = useState(0);
@@ -1689,7 +1592,7 @@ function PomoBar({ pomo, config, compact, onStop, onBreak, onSkip, onNext, onCap
   }, [big]);
   if (!pomo) return null;
   const notif = window.Notification ? Notification.permission : "granted";
-  const look = { work: ["#fef2f2", "#b91c1c", "🍅"], rest: ["#f0fdf4", "#166534", "☕"], break: ["#f0fdf4", "#166534", "☕"], idle: ["#f1f5f9", "#475569", "🍅"] }[pomo.phase];
+  const look = { work: ["var(--red-soft)", "var(--red)", "🍅"], rest: ["var(--ok-soft)", "var(--ok)", "☕"], break: ["var(--ok-soft)", "var(--ok)", "☕"], idle: ["var(--bg)", "var(--muted)", "🍅"] }[pomo.phase];
   const stopped = pomo.phase === "idle" || pomo.phase === "rest";
   const clockSize = stopped ? "min(13vw,30vh)" : "min(28vw,50vh)";
   return /* @__PURE__ */ React.createElement(
@@ -1701,11 +1604,11 @@ function PomoBar({ pomo, config, compact, onStop, onBreak, onSkip, onNext, onCap
       onKeyDown: (e) => {
         if (big && e.key === "Escape") setBig(false);
       },
-      style: big ? { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 12, position: "fixed", inset: 0, zIndex: 150, outline: "none", background: look[0], color: look[1] } : { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", padding: compact ? "4px 8px" : "8px 14px", background: look[0], color: look[1], borderBottom: "1px solid #e2e8f0", flexShrink: 0 }
+      style: big ? { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 12, position: "fixed", inset: 0, zIndex: 150, outline: "none", background: look[0], color: look[1] } : { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", padding: compact ? "4px 8px" : "8px 14px", background: look[0], color: look[1], borderBottom: "1px solid var(--line)", flexShrink: 0 }
     },
     /* @__PURE__ */ React.createElement("span", { style: { fontSize: big ? clockSize : compact ? 13 : 15, lineHeight: big ? 1 : void 0, fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } }, !big && look[2] + " ", pomo.phase === "idle" ? "Break over" : pomo.phase === "rest" ? "Session done" : pomoClock(pomo.endsAt - Date.now())),
-    /* @__PURE__ */ React.createElement("span", { style: big ? { maxWidth: "100%", fontSize: "max(14px,min(4vw,6vh))", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : { flex: "1 1 90px", minWidth: 0, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, big && look[2] + " ", pomo.phase === "break" ? "Break — step away" : pomo.title),
-    /* @__PURE__ */ React.createElement("div", { style: big ? { display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10 } : { display: "contents" } }, pomo.done > 0 && /* @__PURE__ */ React.createElement("span", { title: "Sessions finished in this run", style: { fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" } }, "× ", pomo.done), pomo.phase === "work" && pomo.marks > 0 && /* @__PURE__ */ React.createElement("span", { title: "Thoughts captured during this session", style: { fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" } }, "’ ", pomo.marks), notif !== "granted" && /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement("span", { style: big ? { maxWidth: "100%", fontSize: "max(14px,min(4vw,6vh))", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : { flex: "1 1 90px", minWidth: 0, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, big && look[2] + " ", pomo.phase === "break" ? "Break — step away" : pomo.title),
+    /* @__PURE__ */ React.createElement("div", { style: big ? { display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10 } : { display: "contents" } }, pomo.done > 0 && /* @__PURE__ */ React.createElement("span", { title: "Sessions finished in this run", style: { fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" } }, "× ", pomo.done), pomo.phase === "work" && pomo.marks > 0 && /* @__PURE__ */ React.createElement("span", { title: "Thoughts captured during this session", style: { fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" } }, "’ ", pomo.marks), notif !== "granted" && /* @__PURE__ */ React.createElement(
       "button",
       {
         disabled: notif === "denied",
@@ -1725,7 +1628,7 @@ function PomoBar({ pomo, config, compact, onStop, onBreak, onSkip, onNext, onCap
         title: "Stop (an unfinished session isn't counted)",
         "aria-label": "Stop timer",
         className: sure ? "btn btn-sm" : "ibtn",
-        style: sure ? { background: "#b91c1c", color: "#fff", borderColor: "#b91c1c" } : { fontSize: big ? 22 : 16, color: look[1], opacity: 0.7, padding: "0 4px" }
+        style: sure ? { background: "var(--red)", color: "var(--on-accent)", borderColor: "var(--red)" } : { fontSize: big ? 22 : 16, color: look[1], opacity: 0.7, padding: "0 4px" }
       },
       sure ? "Stop?" : "×"
     )),
@@ -1743,15 +1646,28 @@ function PomoBar({ pomo, config, compact, onStop, onBreak, onSkip, onNext, onCap
     )
   );
 }
-function ItemTags({ item, ov, wait }) {
-  const age = wait ? waitDays(item, Date.now()) : 0;
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, item.context && item.context !== "@anywhere" && /* @__PURE__ */ React.createElement(Tag, { bg: "#ede9fe", c: "#5b21b6" }, item.context), item.waitingFor && /* @__PURE__ */ React.createElement(Tag, { bg: "#fffbeb", c: "#b45309" }, "👤 ", item.waitingFor), wait && /* @__PURE__ */ React.createElement(Tag, { bg: age >= 7 ? "#fef2f2" : "#f1f5f9", c: age >= 7 ? "#b91c1c" : "#475569" }, "⏳ ", age === 0 ? "since today" : age === 1 ? "1 day" : age + " days"), item.energy && /* @__PURE__ */ React.createElement(Tag, { bg: "#f1f5f9", c: "#475569" }, "🔋 ", item.energy), item.time && /* @__PURE__ */ React.createElement(Tag, { bg: "#f1f5f9", c: "#475569" }, "⏱ ", item.time), item.startDate && /* @__PURE__ */ React.createElement(Tag, { bg: "#eff6ff", c: "#1d4ed8" }, "🕒 ", item.startDate), item.dueDate && /* @__PURE__ */ React.createElement(Tag, { bg: ov ? "#fef2f2" : "#f0fdf4", c: ov ? "#b91c1c" : "#166534" }, ov ? "⚠️ " : "📅 ", dueLabel(item.dueDate, item.dueTime)), /* @__PURE__ */ React.createElement(PomoTag, { item }), item.doneAt && /* @__PURE__ */ React.createElement(Tag, { bg: "#f0fdf4", c: "#166534" }, "✓ ", fmtDate(item.doneAt)));
+function ItemTags({ item, ov, wait, pname }) {
+  const age = wait ? waitDays(item, Date.now()) : 0, n = pomoTotal(item);
+  const bits = [
+    item.dueDate && /* @__PURE__ */ React.createElement("span", { key: "d", className: ov ? "late" : "" }, ov ? "Overdue, " : "Due ", dayText(item.dueDate), item.dueTime ? " " + item.dueTime : ""),
+    pname,
+    item.context && item.context !== "@anywhere" && item.context,
+    item.waitingFor && "from " + item.waitingFor,
+    wait && /* @__PURE__ */ React.createElement("span", { key: "w", className: age >= 7 ? "late" : "" }, age === 0 ? "since today" : age === 1 ? "1 day" : age + " days"),
+    item.energy && item.energy + " energy",
+    item.time,
+    item.startDate && "starts " + dayText(item.startDate),
+    n > 0 && n + (n === 1 ? " pomodoro" : " pomodoros") + (!item.doneAt && n >= POMO_SPLIT ? ", break it down?" : ""),
+    item.doneAt && "done " + dayText(isoDate(item.doneAt))
+  ].filter(Boolean);
+  if (!bits.length) return null;
+  return /* @__PURE__ */ React.createElement("span", { className: "meta" }, bits.map((b, k) => /* @__PURE__ */ React.createElement(React.Fragment, { key: k }, k > 0 && " · ", b)));
 }
 function PomoTag({ item }) {
   const n = pomoTotal(item);
   if (!n) return null;
   const big = !item.doneAt && n >= POMO_SPLIT;
-  return /* @__PURE__ */ React.createElement(Tag, { bg: big ? "#fffbeb" : "#fef2f2", c: big ? "#b45309" : "#b91c1c" }, "🍅 ", n, big ? " · break it down?" : "");
+  return /* @__PURE__ */ React.createElement(Tag, { bg: big ? "var(--now-soft)" : "var(--red-soft)", c: big ? "var(--now)" : "var(--red)" }, "🍅 ", n, big ? " · break it down?" : "");
 }
 function FloatToday({ items, todayISO, pnameOf, canUndo, onUndo, onOpen, onComplete, onToggleFocus, onStartPomo, pomoBar, onCapture, onClose, updateReady, onReload, renderView, inbox }) {
   const [tab, setTab] = useState("today");
@@ -1771,18 +1687,18 @@ function FloatToday({ items, todayISO, pnameOf, canUndo, onUndo, onOpen, onCompl
   const card = tab === "inbox" && rows.length ? rows[rows.length - 1] : null;
   const listed = card ? rows.slice(0, -1) : rows;
   const waitingInbox = (tab === "today" || tab === "next") && (items.inbox || []).length;
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", height: "100vh", fontFamily: "'Inter',system-ui,sans-serif" } }, /* @__PURE__ */ React.createElement("nav", { style: { display: "flex", alignItems: "center", padding: "3px 4px", background: "#1e293b", flexShrink: 0 } }, NAV.filter((v) => v !== "workout" && (v !== "chat" || Ai.enabled())).map((v) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", height: "100vh", fontFamily: "inherit" } }, /* @__PURE__ */ React.createElement("nav", { style: { display: "flex", alignItems: "center", padding: "3px 4px", background: "var(--rail)", flexShrink: 0 } }, NAV.filter((v) => v !== "workout" && (v !== "chat" || Ai.enabled())).map((v) => /* @__PURE__ */ React.createElement(
     "button",
     {
       key: v,
       onClick: () => setTab(v),
       title: META[v].label,
       "aria-label": META[v].label,
-      style: { ...iconBtn, flex: "1 1 0", minWidth: 0, padding: "3px 0", fontSize: 15, borderRadius: 5, position: "relative", background: tab === v ? "rgba(99,102,241,.45)" : "none" }
+      style: { ...iconBtn, flex: "1 1 0", minWidth: 0, padding: "3px 0", fontSize: 15, borderRadius: 5, position: "relative", background: tab === v ? "var(--accent-soft)" : "none" }
     },
     META[v].icon,
-    count(v) > 0 && /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", top: -1, right: 0, fontSize: 9.5, lineHeight: "12px", minWidth: 12, textAlign: "center", fontWeight: 700, color: "#fff", background: v === "inbox" ? "#ef4444" : "#6366f1", borderRadius: 8, padding: "0 3px" } }, count(v))
-  )), canUndo && /* @__PURE__ */ React.createElement("button", { onClick: onUndo, title: "Undo", "aria-label": "Undo", style: { ...iconBtn, color: "#cbd5e1", fontSize: 13, padding: "0 5px" } }, "↩"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, title: "Back to the main window", "aria-label": "Back to the main window", style: { ...iconBtn, color: "#94a3b8", fontSize: 14, padding: "0 4px" } }, "⛶")), pomoBar, updateReady && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "3px 8px", background: "#312e81", color: "#e0e7ff", fontSize: 11, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, "🔄 A new version is ready."), /* @__PURE__ */ React.createElement("button", { onClick: onReload, style: { padding: "2px 8px", background: "#6366f1", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer", fontSize: 11, fontWeight: 700 } }, "Refresh")), tab !== "chat" && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, padding: "4px 6px", background: "#fff", borderBottom: "1px solid #e2e8f0", flexShrink: 0 } }, /* @__PURE__ */ React.createElement(
+    count(v) > 0 && /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", top: -1, right: 0, fontSize: 9.5, lineHeight: "12px", minWidth: 12, textAlign: "center", fontWeight: 700, color: "var(--on-accent)", background: v === "inbox" ? "var(--red)" : "var(--accent)", borderRadius: 8, padding: "0 3px" } }, count(v))
+  )), canUndo && /* @__PURE__ */ React.createElement("button", { onClick: onUndo, title: "Undo", "aria-label": "Undo", style: { ...iconBtn, color: "var(--ink)", fontSize: 13, padding: "0 5px" } }, "↩"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, title: "Back to the main window", "aria-label": "Back to the main window", style: { ...iconBtn, color: "var(--muted)", fontSize: 14, padding: "0 4px" } }, "⛶")), pomoBar, updateReady && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "3px 8px", background: "var(--accent)", color: "var(--accent-soft)", fontSize: 11, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, "🔄 A new version is ready."), /* @__PURE__ */ React.createElement("button", { onClick: onReload, style: { padding: "2px 8px", background: "var(--accent)", color: "var(--on-accent)", border: "none", borderRadius: 5, cursor: "pointer", fontSize: 11, fontWeight: 700 } }, "Refresh")), tab !== "chat" && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, padding: "4px 6px", background: "var(--surface)", borderBottom: "1px solid var(--line)", flexShrink: 0 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -1795,34 +1711,34 @@ function FloatToday({ items, todayISO, pnameOf, canUndo, onUndo, onOpen, onCompl
       className: "in in-sm",
       style: { flex: 1, minWidth: 0, padding: "5px 9px", height: 28 }
     }
-  ), onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: () => onStartPomo({ id: null, title: META[tab].label }), title: "Start a pomodoro on " + META[tab].label, "aria-label": "Start a pomodoro on " + META[tab].label, style: { ...iconBtn, fontSize: 16, padding: "0 3px" } }, "🍅")), special ? /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", padding: 6, background: "#fff" } }, special) : /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", background: "#fff" } }, card && /* @__PURE__ */ React.createElement(FloatProcess, { key: card.id, item: card, total: rows.length, inbox, onSorted: () => setTab("chat") }), !card && rows.length === 0 && (waitingInbox ? /* @__PURE__ */ React.createElement("button", { onClick: () => setTab("inbox"), style: { ...iconBtn, display: "block", width: "100%", color: "#6366f1", fontSize: 12, fontWeight: 600, padding: "16px 8px" } }, "📥 ", (items.inbox || []).length, " in the Inbox — turn them into next actions →") : /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", color: "#94a3b8", fontSize: 11, padding: "16px 8px" } }, META[tab].icon, " Nothing here.")), listed.map((i) => {
+  ), onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: () => onStartPomo({ id: null, title: META[tab].label }), title: "Start a pomodoro on " + META[tab].label, "aria-label": "Start a pomodoro on " + META[tab].label, style: { ...iconBtn, fontSize: 16, padding: "0 3px" } }, "🍅")), special ? /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", padding: 6, background: "var(--surface)" } }, special) : /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", background: "var(--surface)" } }, card && /* @__PURE__ */ React.createElement(FloatProcess, { key: card.id, item: card, total: rows.length, inbox, onSorted: () => setTab("chat") }), !card && rows.length === 0 && (waitingInbox ? /* @__PURE__ */ React.createElement("button", { onClick: () => setTab("inbox"), style: { ...iconBtn, display: "block", width: "100%", color: "var(--accent)", fontSize: 12, fontWeight: 600, padding: "16px 8px" } }, "📥 ", (items.inbox || []).length, " in the Inbox — turn them into next actions →") : /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", color: "var(--muted)", fontSize: 11, padding: "16px 8px" } }, META[tab].icon, " Nothing here.")), listed.map((i) => {
     const foc = i._list === "next" && i.focusDate === todayISO;
     const late = i.dueDate && i.dueDate < todayISO && i._list !== "done";
     const pname = pnameOf(i);
-    return /* @__PURE__ */ React.createElement("div", { key: i.id, style: { display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", borderBottom: "1px solid #f1f5f9", fontSize: 12 } }, (i._list === "next" || i._list === "waiting") && /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", { key: i.id, style: { display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", borderBottom: "1px solid var(--bg)", fontSize: 12 } }, (i._list === "next" || i._list === "waiting") && /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => onComplete(i._list, i),
         title: "Mark done",
         "aria-label": "Mark done: " + i.title,
         className: "tick tick-s",
-        style: { ...iconBtn, width: 16, height: 16, borderRadius: "50%", border: "2px solid #cbd5e1", background: "#fff" }
+        style: { ...iconBtn, width: 16, height: 16, borderRadius: "50%", border: "2px solid var(--control)", background: "var(--surface)" }
       }
     ), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => onOpen(i._list),
         title: (pname ? pname + " · " : "") + i.title + " (open in the main window)",
-        style: { ...iconBtn, flex: 1, minWidth: 0, fontSize: 12, textAlign: "left", color: late ? "#b91c1c" : "#1e293b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
+        style: { ...iconBtn, flex: 1, minWidth: 0, fontSize: 12, textAlign: "left", color: late ? "var(--red)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
       },
       i.title
-    ), i.dueDate && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10.5, color: late ? "#b91c1c" : "#64748b", flexShrink: 0 } }, dueLabel(i.dueDate, i.dueTime)), pomoTotal(i) > 0 && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10.5, color: "#b91c1c", flexShrink: 0 } }, "🍅", pomoTotal(i)), i._list === "next" && onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: () => onStartPomo(i), title: "Start a pomodoro", "aria-label": "Start a pomodoro: " + i.title, style: { ...iconBtn, fontSize: 14, padding: "0 2px" } }, "🍅"), i._list === "next" && /* @__PURE__ */ React.createElement(
+    ), i.dueDate && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10.5, color: late ? "var(--red)" : "var(--muted)", flexShrink: 0 } }, dueLabel(i.dueDate, i.dueTime)), pomoTotal(i) > 0 && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10.5, color: "var(--red)", flexShrink: 0 } }, "🍅", pomoTotal(i)), i._list === "next" && onStartPomo && /* @__PURE__ */ React.createElement("button", { onClick: () => onStartPomo(i), title: "Start a pomodoro", "aria-label": "Start a pomodoro: " + i.title, style: { ...iconBtn, fontSize: 14, padding: "0 2px" } }, "🍅"), i._list === "next" && /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => onToggleFocus(i.id),
         title: foc ? "Unfocus" : "Focus for today",
         "aria-label": (foc ? "Unfocus: " : "Focus for today: ") + i.title,
-        style: { ...iconBtn, color: foc ? "#f59e0b" : "#94a3b8", fontSize: 15, padding: "0 2px" }
+        style: { ...iconBtn, color: foc ? "var(--now)" : "var(--muted)", fontSize: 15, padding: "0 2px" }
       },
       foc ? "★" : "☆"
     ));
@@ -1831,8 +1747,8 @@ function FloatToday({ items, todayISO, pnameOf, canUndo, onUndo, onOpen, onCompl
 function FloatProcess({ item, total, inbox, onSorted }) {
   const [title, setTitle] = useState(item.title);
   const t = title.trim();
-  const small = { padding: "3px 6px", fontSize: 10.5, background: "#fff", border: "1px solid #ddd6fe", borderRadius: 5, cursor: "pointer", color: "#4338ca", whiteSpace: "nowrap" };
-  return /* @__PURE__ */ React.createElement("div", { style: { padding: "5px 6px", background: "#f5f3ff", borderBottom: "1px solid #ddd6fe" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#6d28d9", marginBottom: 3 } }, total, " to process · what's the next physical action?"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, marginBottom: 4 } }, /* @__PURE__ */ React.createElement(
+  const small = { padding: "3px 6px", fontSize: 10.5, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 5, cursor: "pointer", color: "var(--accent)", whiteSpace: "nowrap" };
+  return /* @__PURE__ */ React.createElement("div", { style: { padding: "5px 6px", background: "var(--accent-soft)", borderBottom: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--accent)", marginBottom: 3 } }, total, " to process · what's the next physical action?"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, marginBottom: 4 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -1879,17 +1795,17 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
     setSelected(todayISO);
   };
   const selItems = byDate[selected] || [];
-  const navBtn = { width: 30, height: 30, borderRadius: 8, border: "1px solid #e2e8f0", background: "#fff", cursor: "pointer", color: "#475569", fontSize: 14, lineHeight: 1 };
-  const dot = { next: "#6366f1", waiting: "#f59e0b", projects: "#7c3aed", someday: "#94a3b8" };
+  const navBtn = { width: 30, height: 30, borderRadius: 8, border: "1px solid var(--line)", background: "var(--surface)", cursor: "pointer", color: "var(--muted)", fontSize: 14, lineHeight: 1 };
+  const dot = { next: "var(--accent)", waiting: "var(--now)", projects: "var(--accent)", someday: "var(--muted)" };
   return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => stepMonth(-1), style: navBtn, title: "Previous month" }, "‹"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 700, minWidth: 148, textAlign: "center" } }, monthLabel), /* @__PURE__ */ React.createElement("button", { onClick: () => stepMonth(1), style: navBtn, title: "Next month" }, "›")), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: goToday,
-      style: { padding: "6px 12px", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#475569" }
+      style: { padding: "6px 12px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--muted)" }
     },
     "Today"
-  )), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: compact ? 2 : 4, marginBottom: 4 } }, WEEKDAYS.map((w) => /* @__PURE__ */ React.createElement("div", { key: w, style: { fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: ".5px", textAlign: "center", padding: "2px 0" } }, w))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: compact ? 2 : 4 } }, cells.map((d, idx) => {
-    if (!d) return /* @__PURE__ */ React.createElement("div", { key: idx, style: { minHeight: compact ? 30 : 74, background: "#f8fafc", borderRadius: 8 } });
+  )), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: compact ? 2 : 4, marginBottom: 4 } }, WEEKDAYS.map((w) => /* @__PURE__ */ React.createElement("div", { key: w, style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".5px", textAlign: "center", padding: "2px 0" } }, w))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: compact ? 2 : 4 } }, cells.map((d, idx) => {
+    if (!d) return /* @__PURE__ */ React.createElement("div", { key: idx, style: { minHeight: compact ? 30 : 74, background: "var(--bg)", borderRadius: 8 } });
     const iso = isoDate(d);
     const dayList = byDate[iso] || [];
     const isToday = iso === todayISO;
@@ -1909,21 +1825,21 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
           display: "flex",
           flexDirection: "column",
           gap: 3,
-          background: isSel ? "#eef2ff" : "#fff",
-          border: `1px solid ${isSel ? "#6366f1" : "#e2e8f0"}`,
+          background: isSel ? "var(--accent-soft)" : "var(--surface)",
+          border: `1px solid ${isSel ? "var(--accent)" : "var(--line)"}`,
           outline: "none"
         }
       },
       /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "center" } }, /* @__PURE__ */ React.createElement("span", { style: {
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 700,
         width: 20,
         height: 20,
         lineHeight: "20px",
         textAlign: "center",
         borderRadius: "50%",
-        background: isToday ? "#6366f1" : "transparent",
-        color: isToday ? "#fff" : "#475569"
+        background: isToday ? "var(--accent)" : "transparent",
+        color: isToday ? "var(--on-accent)" : "var(--muted)"
       } }, d.getDate())),
       /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: compact ? "row" : "column", justifyContent: compact ? "center" : "flex-start", gap: 2, overflow: "hidden" } }, dayList.slice(0, 3).map((i) => {
         const isStart = i._kind === "start";
@@ -1937,9 +1853,9 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
               display: "flex",
               alignItems: "center",
               gap: 3,
-              fontSize: 9,
+              fontSize: 11,
               lineHeight: 1.2,
-              color: od ? "#b91c1c" : "#334155",
+              color: od ? "var(--red)" : "var(--ink)",
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis"
@@ -1951,14 +1867,14 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
             borderRadius: "50%",
             flexShrink: 0,
             boxSizing: "border-box",
-            background: isStart ? "transparent" : od ? "#ef4444" : dot[i._list] || "#94a3b8",
-            border: isStart ? "1.5px solid #1d4ed8" : "none"
+            background: isStart ? "transparent" : od ? "var(--red)" : dot[i._list] || "var(--muted)",
+            border: isStart ? "1.5px solid var(--accent)" : "none"
           } }),
           !compact && /* @__PURE__ */ React.createElement("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, !isStart && i.dueTime ? /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 700 } }, i.dueTime, " ") : null, i._list === "next" ? i.title.replace(/^\[[^\]]+\]\s*/, "") : i.title)
         );
-      }), !compact && dayList.length > 3 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: "#94a3b8", fontWeight: 600 } }, "+", dayList.length - 3, " more"))
+      }), !compact && dayList.length > 3 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--muted)", fontWeight: 600 } }, "+", dayList.length - 3, " more"))
     );
-  })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 16, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, marginBottom: selItems.length ? 10 : 0 } }, (/* @__PURE__ */ new Date(selected + "T00:00")).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), selected === todayISO && /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 8, fontSize: 10, color: "#6366f1", fontWeight: 700 } }, "TODAY")), selItems.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#94a3b8", fontStyle: "italic" } }, "Nothing scheduled.") : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, selItems.map((i) => {
+  })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 16, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: selItems.length ? 10 : 0 } }, (/* @__PURE__ */ new Date(selected + "T00:00")).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), selected === todayISO && /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 8, fontSize: 12, color: "var(--accent)", fontWeight: 700 } }, "TODAY")), selItems.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", fontStyle: "italic" } }, "Nothing scheduled.") : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, selItems.map((i) => {
     const isStart = i._kind === "start";
     const ov = selected < todayISO && !isStart;
     const pname = pnameOf(i);
@@ -1967,27 +1883,27 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
       "div",
       {
         key: i.id + i._kind,
-        style: { display: "flex", alignItems: "flex-start", gap: 10, padding: "11px 14px", border: `1px solid ${ov ? "#fca5a5" : "#e2e8f0"}`, borderRadius: 9, background: ov ? "#fff7f7" : "#fff" }
+        style: { display: "flex", alignItems: "flex-start", gap: 10, padding: "11px 14px", border: `1px solid ${ov ? "var(--red)" : "var(--line)"}`, borderRadius: 9, background: ov ? "var(--surface)" : "var(--surface)" }
       },
       i._list !== "projects" ? /* @__PURE__ */ React.createElement(
         "button",
         {
           onClick: () => onComplete(i._list, { ...i }),
           title: "Mark done",
-          style: { width: 18, height: 18, borderRadius: "50%", border: "2px solid #cbd5e1", background: "#fff", cursor: "pointer", flexShrink: 0, marginTop: 1 },
-          onMouseEnter: (e) => e.target.style.borderColor = "#6366f1",
-          onMouseLeave: (e) => e.target.style.borderColor = "#cbd5e1"
+          style: { width: 18, height: 18, borderRadius: "50%", border: "2px solid var(--control)", background: "var(--surface)", cursor: "pointer", flexShrink: 0, marginTop: 1 },
+          onMouseEnter: (e) => e.target.style.borderColor = "var(--accent)",
+          onMouseLeave: (e) => e.target.style.borderColor = "var(--control)"
         }
       ) : /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14, flexShrink: 0, marginTop: 1 } }, "📋"),
-      /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, pname && /* @__PURE__ */ React.createElement("div", { className: "item-proj", style: { fontSize: 10, color: "#7c3aed", fontWeight: 600, marginBottom: 2 } }, "📋 ", pname), /* @__PURE__ */ React.createElement("div", { className: "item-title", style: { fontSize: 13, fontWeight: 500, wordBreak: "break-word" } }, title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 4, flexWrap: "wrap", alignItems: "center" } }, /* @__PURE__ */ React.createElement(Tag, { bg: "#eef2ff", c: "#4338ca" }, META[i._list].icon, " ", META[i._list].label), i.context && i.context !== "@anywhere" && /* @__PURE__ */ React.createElement(Tag, { bg: "#ede9fe", c: "#5b21b6" }, i.context), i.waitingFor && /* @__PURE__ */ React.createElement(Tag, { bg: "#fffbeb", c: "#b45309" }, "👤 ", i.waitingFor), isStart && /* @__PURE__ */ React.createElement(Tag, { bg: "#eff6ff", c: "#1d4ed8" }, "🕒 starts"), !isStart && i.dueTime && /* @__PURE__ */ React.createElement(Tag, { bg: "#f0fdf4", c: "#166534" }, "⏰ ", fmtTime(i.dueTime)), ov && /* @__PURE__ */ React.createElement(Tag, { bg: "#fef2f2", c: "#b91c1c" }, "⚠️ overdue"))),
+      /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, pname && /* @__PURE__ */ React.createElement("div", { className: "item-proj", style: { fontSize: 12, color: "var(--accent)", fontWeight: 600, marginBottom: 2 } }, pname), /* @__PURE__ */ React.createElement("div", { className: "item-title", style: { fontSize: 14, fontWeight: 500, wordBreak: "break-word" } }, title), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 4, flexWrap: "wrap", alignItems: "center" } }, /* @__PURE__ */ React.createElement(Tag, { bg: "var(--accent-soft)", c: "var(--accent)" }, META[i._list].label), i.context && i.context !== "@anywhere" && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--accent-soft)", c: "var(--accent)" }, i.context), i.waitingFor && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--now-soft)", c: "var(--now)" }, "👤 ", i.waitingFor), isStart && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--accent-soft)", c: "var(--accent)" }, "🕒 starts"), !isStart && i.dueTime && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--ok-soft)", c: "var(--ok)" }, "⏰ ", fmtTime(i.dueTime)), ov && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--red-soft)", c: "var(--red)" }, "⚠️ overdue"))),
       onEdit && i._list !== "reference" && /* @__PURE__ */ React.createElement(
         "button",
         {
           onClick: () => onEdit(i._list, i),
           title: "Edit",
-          style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 13, lineHeight: 1, padding: "0 2px", flexShrink: 0 },
-          onMouseEnter: (e) => e.currentTarget.style.color = "#6366f1",
-          onMouseLeave: (e) => e.currentTarget.style.color = "#94a3b8"
+          style: { background: "none", border: "none", cursor: "pointer", color: "var(--muted)", fontSize: 14, lineHeight: 1, padding: "0 2px", flexShrink: 0 },
+          onMouseEnter: (e) => e.currentTarget.style.color = "var(--accent)",
+          onMouseLeave: (e) => e.currentTarget.style.color = "var(--muted)"
         },
         "✎"
       ),
@@ -1996,9 +1912,9 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
         {
           onClick: () => onGoto(i._list),
           title: "Open " + META[i._list].label,
-          style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 14, lineHeight: 1, padding: "0 2px", flexShrink: 0 },
-          onMouseEnter: (e) => e.currentTarget.style.color = "#6366f1",
-          onMouseLeave: (e) => e.currentTarget.style.color = "#94a3b8"
+          style: { background: "none", border: "none", cursor: "pointer", color: "var(--muted)", fontSize: 14, lineHeight: 1, padding: "0 2px", flexShrink: 0 },
+          onMouseEnter: (e) => e.currentTarget.style.color = "var(--accent)",
+          onMouseLeave: (e) => e.currentTarget.style.color = "var(--muted)"
         },
         "↗"
       )
@@ -2040,19 +1956,19 @@ function WeeklyReview({ items, todayISO, reviewedAt, daysSinceReview, reviewDay,
     }
   }));
   const phases = [
-    { name: "1 · Get clear", key: "clear", color: "#0ea5e9", steps: [
+    { name: "1 · Get clear", key: "clear", color: "var(--accent)", steps: [
       { k: "collect", label: "Collect loose papers & materials", hint: "Round up stray notes, receipts, cards — drop them in your Inbox." },
-      { k: "inbox", label: "Process your Inbox to zero", hint: "Decide what each item is and where it belongs — don't put anything back.", goto: "inbox", count: inbox, danger: inbox > 0, note: inbox === 0 ? "empty ✓" : null },
+      { k: "inbox", label: "Sort your Inbox to zero", hint: "Decide what each item is and where it belongs — don't put anything back.", goto: "inbox", count: inbox, danger: inbox > 0, note: inbox === 0 ? "empty ✓" : null },
       { k: "mind", label: "Empty your head", hint: "Capture any uncaptured commitments, ideas, or open loops." }
     ] },
-    { name: "2 · Get current", key: "current", color: "#6366f1", steps: [
-      { k: "next", label: "Review Next Actions", hint: "Tick off completed ones; is each still the real next step?", goto: "next", count: nextC },
+    { name: "2 · Get current", key: "current", color: "var(--accent)", steps: [
+      { k: "next", label: "Review Next", hint: "Tick off completed ones; is each still the real next step?", goto: "next", count: nextC },
       { k: "cal", label: "Review Calendar — past & upcoming", hint: "Check last week for loose ends, the week ahead for commitments.", goto: "calendar", count: overdue + upcoming, danger: overdue > 0, note: overdue > 0 ? `${overdue} overdue` : null },
-      { k: "waiting", label: "Review Waiting For", hint: "Anyone to follow up on or nudge?", goto: "waiting", count: waiting.length, note: staleWait > 0 ? `${staleWait} over a week old` : null },
+      { k: "waiting", label: "Review Waiting", hint: "Anyone to follow up on or nudge?", goto: "waiting", count: waiting.length, note: staleWait > 0 ? `${staleWait} over a week old` : null },
       { k: "projects", label: "Review Projects", hint: "Every active project needs a defined next action.", goto: "projects", count: projects.length, danger: stalled.length > 0, note: stalled.length > 0 ? `${stalled.length} stalled` : null },
-      { k: "someday", label: "Review Someday/Maybe", hint: "Anything ready to activate? Anything to let go?", goto: "someday", count: someC }
+      { k: "someday", label: "Review Someday", hint: "Anything ready to activate? Anything to let go?", goto: "someday", count: someC }
     ] },
-    { name: "3 · Get creative", key: "creative", color: "#10b981", steps: [
+    { name: "3 · Get creative", key: "creative", color: "var(--ok)", steps: [
       { k: "creative", label: "Add new ideas & projects", hint: "What's possible now? Capture anything fresh that surfaced." }
     ] }
   ];
@@ -2076,7 +1992,7 @@ function WeeklyReview({ items, todayISO, reviewedAt, daysSinceReview, reviewDay,
     setDone({});
   };
   const lastTxt = reviewedAt ? daysSinceReview === 0 ? "Last reviewed today 🎉" : `Last reviewed ${daysSinceReview} day${daysSinceReview === 1 ? "" : "s"} ago` : "You haven't run a Weekly Review yet";
-  return /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1180, margin: "0 auto" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginBottom: 4 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 700 } }, "🔄 Weekly Review"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: daysSinceReview >= 7 || daysSinceReview === null ? "#b45309" : "#64748b" } }, lastTxt)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#64748b" } }, "The habit that keeps your system trustworthy. Walk each step, then mark it complete.", pomoWeek > 0 && ` 🍅 ${pomoWeek} focused sessions in the last 7 days.`), onSetReviewDay && /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#64748b", whiteSpace: "nowrap" } }, "Review day", /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1180, margin: "0 auto" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginBottom: 4 } }, /* @__PURE__ */ React.createElement("span", null), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: daysSinceReview >= 7 || daysSinceReview === null ? "var(--now)" : "var(--muted)" } }, lastTxt)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)" } }, "The habit that keeps your system trustworthy. Walk each step, then mark it complete.", pomoWeek > 0 && ` 🍅 ${pomoWeek} focused sessions in the last 7 days.`), onSetReviewDay && /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)", whiteSpace: "nowrap" } }, "Review day", /* @__PURE__ */ React.createElement(
     "select",
     {
       className: "in in-sm",
@@ -2109,22 +2025,22 @@ function WeeklyReview({ items, todayISO, reviewedAt, daysSinceReview, reviewDay,
         padding: "10px 12px",
         marginBottom: 14,
         textAlign: "left",
-        background: ai.online ? "#faf5ff" : "#f8fafc",
-        border: `1.5px solid ${ai.online ? "#c4b5fd" : "#e2e8f0"}`,
+        background: ai.online ? "var(--accent-soft)" : "var(--bg)",
+        border: `1.5px solid ${ai.online ? "var(--line)" : "var(--line)"}`,
         borderRadius: 9,
         cursor: ai.online ? "pointer" : "default",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 600,
-        color: ai.online ? "#5b21b6" : "#94a3b8"
+        color: ai.online ? "var(--accent)" : "var(--muted)"
       }
     },
     "✨ Coach me through this review",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: ai.online ? "#8b5cf6" : "#cbd5e1", marginTop: 2 } }, "Reads your lists and says what actually needs attention — nothing changes without your OK")
-  )), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 8, background: "#e2e8f0", borderRadius: 20, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { width: `${pct}%`, height: "100%", background: pct === 100 ? "#10b981" : "#6366f1", transition: "width .2s" } })), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: "#475569", minWidth: 78, textAlign: "right" } }, completed, "/", allSteps.length, " steps")), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 14, alignItems: "start", marginBottom: 18 } }, phases.map((ph) => /* @__PURE__ */ React.createElement("div", { key: ph.name, style: { border: "1px solid #e2e8f0", borderRadius: 12, background: "#f8fafc", padding: 14, display: "flex", flexDirection: "column", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, fontWeight: 700, color: ph.color, textTransform: "uppercase", letterSpacing: ".8px", borderBottom: `2px solid ${ph.color}22`, paddingBottom: 7 } }, ph.name), obsFor(ph.key).map((o, k) => /* @__PURE__ */ React.createElement("div", { key: "obs" + k, style: {
-    fontSize: 11,
-    color: "#5b21b6",
-    background: "#faf5ff",
-    border: "1px solid #ddd6fe",
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: ai.online ? "var(--accent)" : "var(--control)", marginTop: 2 } }, "Reads your lists and says what actually needs attention — nothing changes without your OK")
+  )), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 8, background: "var(--line)", borderRadius: 20, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { width: `${pct}%`, height: "100%", background: pct === 100 ? "var(--ok)" : "var(--accent)", transition: "width .2s" } })), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", minWidth: 78, textAlign: "right" } }, completed, "/", allSteps.length, " steps")), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 14, alignItems: "start", marginBottom: 18 } }, phases.map((ph) => /* @__PURE__ */ React.createElement("div", { key: ph.name, style: { border: "1px solid var(--line)", borderRadius: 12, background: "var(--bg)", padding: 14, display: "flex", flexDirection: "column", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: ph.color, textTransform: "uppercase", letterSpacing: ".8px", borderBottom: "1px solid var(--line)", paddingBottom: 7 } }, ph.name), obsFor(ph.key).map((o, k) => /* @__PURE__ */ React.createElement("div", { key: "obs" + k, style: {
+    fontSize: 12,
+    color: "var(--accent)",
+    background: "var(--accent-soft)",
+    border: "1px solid var(--line)",
     borderRadius: 8,
     padding: "8px 10px",
     lineHeight: 1.5
@@ -2134,18 +2050,18 @@ function WeeklyReview({ items, todayISO, reviewedAt, daysSinceReview, reviewDay,
       "div",
       {
         key: s.k,
-        style: { display: "flex", alignItems: "flex-start", gap: 10, padding: "10px 12px", border: `1px solid ${on ? "#86efac" : "#e2e8f0"}`, borderRadius: 9, background: on ? "#f0fdf4" : "#fff" }
+        style: { display: "flex", alignItems: "flex-start", gap: 10, padding: "10px 12px", border: `1px solid ${on ? "var(--ok)" : "var(--line)"}`, borderRadius: 9, background: on ? "var(--ok-soft)" : "var(--surface)" }
       },
       /* @__PURE__ */ React.createElement(
         "button",
         {
           onClick: () => toggle(s.k),
           title: on ? "Mark not done" : "Mark done",
-          style: { width: 18, height: 18, borderRadius: "50%", border: `2px solid ${on ? "#10b981" : "#cbd5e1"}`, background: on ? "#10b981" : "#fff", color: "#fff", cursor: "pointer", flexShrink: 0, marginTop: 1, fontSize: 11, lineHeight: 1, padding: 0 }
+          style: { width: 18, height: 18, borderRadius: "50%", border: `2px solid ${on ? "var(--ok)" : "var(--control)"}`, background: on ? "var(--ok)" : "var(--surface)", color: "var(--on-accent)", cursor: "pointer", flexShrink: 0, marginTop: 1, fontSize: 12, lineHeight: 1, padding: 0 }
         },
         on ? "✓" : ""
       ),
-      /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 500, textDecoration: on ? "line-through" : "none", color: on ? "#64748b" : "#1e293b" } }, s.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#64748b", marginTop: 2, lineHeight: 1.45 } }, s.hint), (s.count !== void 0 || s.note) && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 5, flexWrap: "wrap", alignItems: "center" } }, s.count !== void 0 && /* @__PURE__ */ React.createElement(Tag, { bg: "#eef2ff", c: "#4338ca" }, s.count, " item", s.count === 1 ? "" : "s"), s.note && /* @__PURE__ */ React.createElement(Tag, { bg: s.danger ? "#fef2f2" : "#f0fdf4", c: s.danger ? "#b91c1c" : "#166534" }, s.note)), s.goto && /* @__PURE__ */ React.createElement(
+      /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 500, textDecoration: on ? "line-through" : "none", color: on ? "var(--muted)" : "var(--ink)" } }, s.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginTop: 2, lineHeight: 1.45 } }, s.hint), (s.count !== void 0 || s.note) && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, marginTop: 5, flexWrap: "wrap", alignItems: "center" } }, s.count !== void 0 && /* @__PURE__ */ React.createElement(Tag, { bg: "var(--accent-soft)", c: "var(--accent)" }, s.count, " item", s.count === 1 ? "" : "s"), s.note && /* @__PURE__ */ React.createElement(Tag, { bg: s.danger ? "var(--red-soft)" : "var(--ok-soft)", c: s.danger ? "var(--red)" : "var(--ok)" }, s.note)), s.goto && /* @__PURE__ */ React.createElement(
         "button",
         {
           onClick: () => onGoto(s.goto),
@@ -2160,10 +2076,10 @@ function WeeklyReview({ items, todayISO, reviewedAt, daysSinceReview, reviewDay,
     "button",
     {
       onClick: finish,
-      style: { width: "100%", padding: "12px", background: pct === 100 ? "#10b981" : "#6366f1", color: "#fff", border: "none", borderRadius: 9, cursor: "pointer", fontSize: 13, fontWeight: 700, marginTop: 4 }
+      style: { width: "100%", padding: "12px", background: pct === 100 ? "var(--ok)" : "var(--accent)", color: "var(--on-accent)", border: "none", borderRadius: 9, cursor: "pointer", fontSize: 14, fontWeight: 700, marginTop: 4 }
     },
     pct === 100 ? "✓ Complete Weekly Review" : "Mark Weekly Review complete"
-  ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#94a3b8", textAlign: "center", marginTop: 8 } }, "Completing resets the 7-day clock and clears the “due” reminder."));
+  ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", textAlign: "center", marginTop: 8 } }, "Completing resets the 7-day clock and clears the “due” reminder."));
 }
 function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
   const [phase, setPhase] = useState(pname ? "decide" : "simple");
@@ -2172,67 +2088,67 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
   const [nextDue, setNextDue] = useState("");
   const [waitingFor, setWaitingFor] = useState("");
   const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200 };
-  const box = { background: "#fff", borderRadius: 14, padding: 22, width: 420, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
-  if (phase === "simple") return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 5 } }, "Mark as done?"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#64748b", marginBottom: 16, fontStyle: "italic" } }, '"', item.title, '"'), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
+  const box = { background: "var(--surface)", borderRadius: 14, padding: 22, width: 420, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
+  if (phase === "simple") return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 5 } }, "Mark as done?"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginBottom: 16, fontStyle: "italic" } }, '"', item.title, '"'), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onConfirm("later", null),
-      style: { flex: 1, padding: "9px", background: "#10b981", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600 }
+      style: { flex: 1, padding: "9px", background: "var(--ok)", color: "var(--on-accent)", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 14, fontWeight: 600 }
     },
     "✓ Done"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: onClose,
-      style: { flex: 1, padding: "9px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 8, cursor: "pointer", fontSize: 13, color: "#64748b" }
+      style: { flex: 1, padding: "9px", background: "transparent", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "var(--muted)" }
     },
     "Cancel"
   ))));
-  if (phase === "decide") return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 4 } }, "Action complete ✓"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#64748b", marginBottom: 12, fontStyle: "italic" } }, '"', item.title, '"'), /* @__PURE__ */ React.createElement("div", { style: { background: "#f5f3ff", border: "1px solid #ddd6fe", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 12, color: "#5b21b6" } }, "📋 ", /* @__PURE__ */ React.createElement("strong", null, pname), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 3, fontSize: 11, color: "#7c3aed", fontStyle: "italic" } }, "GTD: every project must always have a defined next action.")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 } }, "What's next for this project?"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, /* @__PURE__ */ React.createElement(
+  if (phase === "decide") return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 4 } }, "Action complete ✓"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginBottom: 12, fontStyle: "italic" } }, '"', item.title, '"'), /* @__PURE__ */ React.createElement("div", { style: { background: "var(--accent-soft)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 13, color: "var(--accent)" } }, "📋 ", /* @__PURE__ */ React.createElement("strong", null, pname), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 3, fontSize: 12, color: "var(--accent)", fontStyle: "italic" } }, "GTD: every project must always have a defined next action.")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 } }, "What's next for this project?"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setPhase("define"),
-      style: { padding: "11px 13px", background: "#f5f3ff", border: "1.5px solid #6366f1", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#4338ca", textAlign: "left" }
+      style: { padding: "11px 13px", background: "var(--accent-soft)", border: "1.5px solid var(--accent)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--accent)", textAlign: "left" }
     },
     "⚡ Define the next action now",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#6366f1", marginTop: 2 } }, "Recommended — keeps the project moving")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 2 } }, "Recommended — keeps the project moving")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onConfirm("close", null),
-      style: { padding: "11px 13px", background: "#f0fdf4", border: "1.5px solid #10b981", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#065f46", textAlign: "left" }
+      style: { padding: "11px 13px", background: "var(--ok-soft)", border: "1.5px solid var(--ok)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--ok)", textAlign: "left" }
     },
     "🎉 Project is complete — close it",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#10b981", marginTop: 2 } }, "The outcome has been fully achieved")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--ok)", marginTop: 2 } }, "The outcome has been fully achieved")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setPhase("waiting"),
-      style: { padding: "11px 13px", background: "#eff6ff", border: "1.5px solid #93c5fd", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#1e40af", textAlign: "left" }
+      style: { padding: "11px 13px", background: "var(--accent-soft)", border: "1.5px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--accent)", textAlign: "left" }
     },
     "⏳ Waiting for someone/something",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#3b82f6", marginTop: 2 } }, "The ball is in someone else's court")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 2 } }, "The ball is in someone else's court")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onConfirm("someday", null),
-      style: { padding: "11px 13px", background: "#f8fafc", border: "1.5px solid #94a3b8", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#475569", textAlign: "left" }
+      style: { padding: "11px 13px", background: "var(--bg)", border: "1.5px solid var(--muted)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--muted)", textAlign: "left" }
     },
     "💤 Move to Someday/Maybe",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#64748b", marginTop: 2 } }, "Not a current priority — its other next actions are parked with it")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--muted)", marginTop: 2 } }, "Not a current priority — its other next actions are parked with it")
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onConfirm("later", null),
-      style: { padding: "11px 13px", background: "#fffbeb", border: "1.5px solid #fcd34d", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#92400e", textAlign: "left" }
+      style: { padding: "11px 13px", background: "var(--now-soft)", border: "1.5px solid var(--now)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--now)", textAlign: "left" }
     },
     "🔄 Decide at next Weekly Review",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#b45309", marginTop: 2 } }, "⚠️ Project will appear as stalled until then")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--now)", marginTop: 2 } }, "⚠️ Project will appear as stalled until then")
   )), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: onClose,
-      style: { marginTop: 10, width: "100%", padding: "8px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 8, cursor: "pointer", fontSize: 12, color: "#64748b" }
+      style: { marginTop: 10, width: "100%", padding: "8px", background: "transparent", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 13, color: "var(--muted)" }
     },
     "Cancel"
   )));
@@ -2240,10 +2156,10 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
     "button",
     {
       onClick: () => setPhase("decide"),
-      style: { background: "none", border: "none", cursor: "pointer", color: "#6366f1", fontSize: 12, marginBottom: 12, padding: 0 }
+      style: { background: "none", border: "none", cursor: "pointer", color: "var(--accent)", fontSize: 13, marginBottom: 12, padding: 0 }
     },
     "← Back"
-  ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Next action for: ", /* @__PURE__ */ React.createElement("span", { style: { color: "#6366f1" } }, pname)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 12 } }, "What is the very next ", /* @__PURE__ */ React.createElement("em", null, "physical, visible"), " action?"), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Next action for: ", /* @__PURE__ */ React.createElement("span", { style: { color: "var(--accent)" } }, pname)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 12 } }, "What is the very next ", /* @__PURE__ */ React.createElement("em", null, "physical, visible"), " action?"), /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -2253,23 +2169,23 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
         if (e.key === "Enter" && nextTitle.trim()) onConfirm("next", { ...mk(nextTitle.trim()), projectId: item.projectId, context: nextCtx, dueDate: nextDue });
       },
       placeholder: "e.g. Gọi điện cho anh Sơn về tiến độ",
-      style: { width: "100%", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, outline: "none", marginBottom: 8 }
+      style: { width: "100%", padding: "8px 10px", border: "1px solid var(--control)", borderRadius: 8, fontSize: 14, outline: "none", marginBottom: 8 }
     }
-  ), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 4 } }, "Context"), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 4 } }, "Context"), /* @__PURE__ */ React.createElement(
     "select",
     {
       value: nextCtx,
       onChange: (e) => setNextCtx(e.target.value),
-      style: { width: "100%", padding: "7px 9px", border: "1px solid #d1d5db", borderRadius: 7, fontSize: 12, background: "#fff" }
+      style: { width: "100%", padding: "7px 9px", border: "1px solid var(--control)", borderRadius: 7, fontSize: 13, background: "var(--surface)" }
     },
     ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))
-  )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 4 } }, "Due date"), /* @__PURE__ */ React.createElement(
+  )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 4 } }, "Due date"), /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "date",
       value: nextDue,
       onChange: (e) => setNextDue(e.target.value),
-      style: { width: "100%", padding: "7px 9px", border: "1px solid #d1d5db", borderRadius: 7, fontSize: 12 }
+      style: { width: "100%", padding: "7px 9px", border: "1px solid var(--control)", borderRadius: 7, fontSize: 13 }
     }
   ))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "button",
@@ -2278,14 +2194,14 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
         if (nextTitle.trim()) onConfirm("next", { ...mk(nextTitle.trim()), projectId: item.projectId, context: nextCtx, dueDate: nextDue });
       },
       disabled: !nextTitle.trim(),
-      style: { flex: 1, padding: "9px", background: nextTitle.trim() ? "#6366f1" : "#e2e8f0", color: nextTitle.trim() ? "#fff" : "#94a3b8", border: "none", borderRadius: 8, cursor: nextTitle.trim() ? "pointer" : "default", fontSize: 13, fontWeight: 600 }
+      style: { flex: 1, padding: "9px", background: nextTitle.trim() ? "var(--accent)" : "var(--line)", color: nextTitle.trim() ? "var(--on-accent)" : "var(--muted)", border: "none", borderRadius: 8, cursor: nextTitle.trim() ? "pointer" : "default", fontSize: 14, fontWeight: 600 }
     },
     "✓ Done & add next action"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: onClose,
-      style: { flex: 1, padding: "9px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 8, cursor: "pointer", fontSize: 13, color: "#64748b" }
+      style: { flex: 1, padding: "9px", background: "transparent", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "var(--muted)" }
     },
     "Cancel"
   ))));
@@ -2293,10 +2209,10 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
     "button",
     {
       onClick: () => setPhase("decide"),
-      style: { background: "none", border: "none", cursor: "pointer", color: "#3b82f6", fontSize: 12, marginBottom: 12, padding: 0 }
+      style: { background: "none", border: "none", cursor: "pointer", color: "var(--accent)", fontSize: 13, marginBottom: 12, padding: 0 }
     },
     "← Back"
-  ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Waiting for: ", /* @__PURE__ */ React.createElement("span", { style: { color: "#3b82f6" } }, pname)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 12 } }, "What or who are you waiting for before this project can move forward?"), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Waiting for: ", /* @__PURE__ */ React.createElement("span", { style: { color: "var(--accent)" } }, pname)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 12 } }, "What or who are you waiting for before this project can move forward?"), /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -2306,7 +2222,7 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
         if (e.key === "Enter" && waitingFor.trim()) onConfirm("waiting", { waitingFor: waitingFor.trim() });
       },
       placeholder: "e.g. John's approval on the proposal",
-      style: { width: "100%", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, outline: "none", marginBottom: 14 }
+      style: { width: "100%", padding: "8px 10px", border: "1px solid var(--control)", borderRadius: 8, fontSize: 14, outline: "none", marginBottom: 14 }
     }
   ), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "button",
@@ -2315,14 +2231,14 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
         if (waitingFor.trim()) onConfirm("waiting", { waitingFor: waitingFor.trim() });
       },
       disabled: !waitingFor.trim(),
-      style: { flex: 1, padding: "9px", background: waitingFor.trim() ? "#3b82f6" : "#e2e8f0", color: waitingFor.trim() ? "#fff" : "#94a3b8", border: "none", borderRadius: 8, cursor: waitingFor.trim() ? "pointer" : "default", fontSize: 13, fontWeight: 600 }
+      style: { flex: 1, padding: "9px", background: waitingFor.trim() ? "var(--accent)" : "var(--line)", color: waitingFor.trim() ? "var(--on-accent)" : "var(--muted)", border: "none", borderRadius: 8, cursor: waitingFor.trim() ? "pointer" : "default", fontSize: 14, fontWeight: 600 }
     },
     "⏳ Add to Waiting For"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: onClose,
-      style: { flex: 1, padding: "9px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 8, cursor: "pointer", fontSize: 13, color: "#64748b" }
+      style: { flex: 1, padding: "9px", background: "transparent", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "var(--muted)" }
     },
     "Cancel"
   ))));
@@ -2355,11 +2271,11 @@ function AiOpsReview({ ops, results, notes, busy, error, onApply, onRetry, onCan
   }, [busy]);
   const rows = results || [];
   const chosen = rows.filter((r) => r.ok && !off[r.i]).map((r) => r.i);
-  const box = { border: "1px solid #ddd6fe", background: "#faf5ff", borderRadius: 9, padding: "11px 13px", marginBottom: 10 };
-  if (busy) return /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#5b21b6", fontWeight: 600 } }, "✨ Asking Claude… ", secs > 2 ? `${secs}s` : ""), secs > 20 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#8b5cf6", marginTop: 4, lineHeight: 1.5 } }, "Longer than usual. It gives up at 60s — check DevTools → Network → “messages” if this repeats."), onCancel && /* @__PURE__ */ React.createElement("button", { onClick: onCancel, className: "btn btn-ghost btn-sm", style: { marginTop: 8 } }, "Cancel"));
-  if (error) return /* @__PURE__ */ React.createElement("div", { style: { ...box, borderColor: "#fca5a5", background: "#fef2f2" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#b91c1c", lineHeight: 1.5 } }, error), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 8 } }, onRetry && /* @__PURE__ */ React.createElement("button", { onClick: onRetry, className: "btn btn-pri btn-sm" }, "Try again"), onCancel && /* @__PURE__ */ React.createElement("button", { onClick: onCancel, className: "btn btn-ghost btn-sm" }, "Dismiss")));
+  const box = { border: "1px solid var(--line)", background: "var(--accent-soft)", borderRadius: 9, padding: "11px 13px", marginBottom: 10 };
+  if (busy) return /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--accent)", fontWeight: 600 } }, "✨ Asking Claude… ", secs > 2 ? `${secs}s` : ""), secs > 20 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--accent)", marginTop: 4, lineHeight: 1.5 } }, "Longer than usual. It gives up at 60s — check DevTools → Network → “messages” if this repeats."), onCancel && /* @__PURE__ */ React.createElement("button", { onClick: onCancel, className: "btn btn-ghost btn-sm", style: { marginTop: 8 } }, "Cancel"));
+  if (error) return /* @__PURE__ */ React.createElement("div", { style: { ...box, borderColor: "var(--red)", background: "var(--red-soft)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--red)", lineHeight: 1.5 } }, error), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 8 } }, onRetry && /* @__PURE__ */ React.createElement("button", { onClick: onRetry, className: "btn btn-pri btn-sm" }, "Try again"), onCancel && /* @__PURE__ */ React.createElement("button", { onClick: onCancel, className: "btn btn-ghost btn-sm" }, "Dismiss")));
   if (!rows.length && !(notes || []).length) return null;
-  return /* @__PURE__ */ React.createElement("div", { style: box }, (notes || []).map((n, k) => /* @__PURE__ */ React.createElement("div", { key: k, style: { fontSize: 12, color: "#4c1d95", lineHeight: 1.5, marginBottom: 6 } }, n)), rows.map((r) => {
+  return /* @__PURE__ */ React.createElement("div", { style: box }, (notes || []).map((n, k) => /* @__PURE__ */ React.createElement("div", { key: k, style: { fontSize: 13, color: "var(--accent)", lineHeight: 1.5, marginBottom: 6 } }, n)), rows.map((r) => {
     const op = (ops || [])[r.i] || {};
     return /* @__PURE__ */ React.createElement("label", { key: r.i, style: {
       display: "flex",
@@ -2377,7 +2293,7 @@ function AiOpsReview({ ops, results, notes, busy, error, onApply, onRetry, onCan
         onChange: () => setOff((o) => ({ ...o, [r.i]: !o[r.i] })),
         style: { marginTop: 2 }
       }
-    ), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#1e293b" } }, r.effect || op.op), !r.ok && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, color: "#b91c1c", marginLeft: 6 } }, "— skipped: ", AI_REASON[r.reason] || r.reason), op.why && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#94a3b8", marginTop: 1 } }, op.why), r.ok && r.clamped && r.clamped.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#b45309", marginTop: 1 } }, "ignored: ", r.clamped.join(", "))));
+    ), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: "var(--ink)" } }, r.effect || op.op), !r.ok && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "var(--red)", marginLeft: 6 } }, "— skipped: ", AI_REASON[r.reason] || r.reason), op.why && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 1 } }, op.why), r.ok && r.clamped && r.clamped.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--now)", marginTop: 1 } }, "ignored: ", r.clamped.join(", "))));
   }), rows.length ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 9 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -2388,10 +2304,10 @@ function AiOpsReview({ ops, results, notes, busy, error, onApply, onRetry, onCan
         padding: "8px",
         border: "none",
         borderRadius: 7,
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 600,
-        background: chosen.length ? "#6366f1" : "#e2e8f0",
-        color: chosen.length ? "#fff" : "#94a3b8",
+        background: chosen.length ? "var(--accent)" : "var(--line)",
+        color: chosen.length ? "var(--on-accent)" : "var(--muted)",
         cursor: chosen.length ? "pointer" : "default"
       }
     },
@@ -2402,8 +2318,8 @@ function AiOpsReview({ ops, results, notes, busy, error, onApply, onRetry, onCan
 }
 function AiModal({ title, subtitle, ai }) {
   const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200 };
-  const box = { background: "#fff", borderRadius: 14, padding: 22, width: 460, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
-  return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && ai.onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 4 } }, title), subtitle && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#64748b", marginBottom: 12, fontStyle: "italic" } }, '"', subtitle, '"'), /* @__PURE__ */ React.createElement(
+  const box = { background: "var(--surface)", borderRadius: 14, padding: 22, width: 460, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
+  return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && ai.onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 4 } }, title), subtitle && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginBottom: 12, fontStyle: "italic" } }, '"', subtitle, '"'), /* @__PURE__ */ React.createElement(
     AiOpsReview,
     {
       ops: ai.ops,
@@ -2552,11 +2468,11 @@ function ChatView({ compact, agent, model, onModel, items, todayISO, onApply, on
     lineHeight: 1.5,
     whiteSpace: "pre-wrap",
     wordBreak: "break-word",
-    background: role === "user" ? "#6366f1" : "#fff",
-    color: role === "user" ? "#fff" : "#1e293b",
-    border: role === "user" ? "none" : "1px solid #e2e8f0"
+    background: role === "user" ? "var(--accent)" : "var(--surface)",
+    color: role === "user" ? "var(--on-accent)" : "var(--ink)",
+    border: role === "user" ? "none" : "1px solid var(--line)"
   } }, text));
-  return /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 760, width: "100%", margin: "0 auto", display: "flex", flexDirection: "column", height: "100%" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", marginBottom: compact ? 4 : 10 } }, !compact && /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, fontSize: 12, color: "#64748b" } }, "It reads your whole system and proposes changes. Nothing changes until you approve."), /* @__PURE__ */ React.createElement(ModelSelect, { compact, value: model, onChange: onModel }), canAttach && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("input", { ref: filePick, type: "file", multiple: true, onChange: onPick, style: { display: "none" } }), /* @__PURE__ */ React.createElement("input", { ref: dirPick, type: "file", webkitdirectory: "", onChange: onPick, style: { display: "none" } }), /* @__PURE__ */ React.createElement("button", { onClick: () => filePick.current.click(), className: "btn btn-ghost btn-sm", title: "Let the agent read files" }, "📎 Files"), /* @__PURE__ */ React.createElement("button", { onClick: () => dirPick.current.click(), className: "btn btn-ghost btn-sm", title: "Let the agent read a folder. Hidden files are left out." }, "📁 Folder")), /* @__PURE__ */ React.createElement("button", { onClick: () => setCtxText(ctxText === null ? items.agentContext || "" : null), className: "btn btn-ghost btn-sm", title: "What it knows", "aria-label": "What it knows" }, compact ? "🧠" : "🧠 What it knows"), started && /* @__PURE__ */ React.createElement("button", { onClick: agent.clear, disabled: busy, className: "btn btn-ghost btn-sm" }, "New chat")), ctxText !== null && /* @__PURE__ */ React.createElement("div", { style: { marginBottom: 10 } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 760, width: "100%", margin: "0 auto", display: "flex", flexDirection: "column", height: "100%" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", marginBottom: compact ? 4 : 10 } }, !compact && /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, fontSize: 13, color: "var(--muted)" } }, "It reads your whole system and proposes changes. Nothing changes until you approve."), /* @__PURE__ */ React.createElement(ModelSelect, { compact, value: model, onChange: onModel }), canAttach && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("input", { ref: filePick, type: "file", multiple: true, onChange: onPick, style: { display: "none" } }), /* @__PURE__ */ React.createElement("input", { ref: dirPick, type: "file", webkitdirectory: "", onChange: onPick, style: { display: "none" } }), /* @__PURE__ */ React.createElement("button", { onClick: () => filePick.current.click(), className: "btn btn-ghost btn-sm", title: "Let the agent read files" }, "📎 Files"), /* @__PURE__ */ React.createElement("button", { onClick: () => dirPick.current.click(), className: "btn btn-ghost btn-sm", title: "Let the agent read a folder. Hidden files are left out." }, "📁 Folder")), /* @__PURE__ */ React.createElement("button", { onClick: () => setCtxText(ctxText === null ? items.agentContext || "" : null), className: "btn btn-ghost btn-sm", title: "What it knows", "aria-label": "What it knows" }, compact ? "🧠" : "🧠 What it knows"), started && /* @__PURE__ */ React.createElement("button", { onClick: agent.clear, disabled: busy, className: "btn btn-ghost btn-sm" }, "New chat")), ctxText !== null && /* @__PURE__ */ React.createElement("div", { style: { marginBottom: 10 } }, /* @__PURE__ */ React.createElement(
     "textarea",
     {
       value: ctxText,
@@ -2570,7 +2486,7 @@ function ChatView({ compact, agent, model, onModel, items, todayISO, onApply, on
   ), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 6 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => {
     onSaveContext(ctxText);
     setCtxText(null);
-  }, className: "btn btn-pri btn-sm" }, "Save"), /* @__PURE__ */ React.createElement("button", { onClick: () => setCtxText(null), className: "btn btn-ghost btn-sm" }, "Cancel"))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", marginBottom: compact ? 5 : 12, display: "flex", flexDirection: "column", justifyContent: started ? "flex-start" : "flex-end" } }, !started && /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", fontSize: compact ? 14 : 22, fontWeight: 700, color: "#334155" } }, "What should we look at?"), msgs.map((m, k) => bubble(m.role, m.content, k)), busy && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#94a3b8", marginBottom: 8 } }, step ? `reading: ${step}…` : "thinking…"), error && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#b91c1c", padding: "8px 0" } }, error), proposal && /* @__PURE__ */ React.createElement(
+  }, className: "btn btn-pri btn-sm" }, "Save"), /* @__PURE__ */ React.createElement("button", { onClick: () => setCtxText(null), className: "btn btn-ghost btn-sm" }, "Cancel"))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", marginBottom: compact ? 5 : 12, display: "flex", flexDirection: "column", justifyContent: started ? "flex-start" : "flex-end" } }, !started && /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", fontSize: compact ? 14 : 22, fontWeight: 700, color: "var(--ink)" } }, "What should we look at?"), msgs.map((m, k) => bubble(m.role, m.content, k)), busy && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 8 } }, step ? `reading: ${step}…` : "thinking…"), error && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--red)", padding: "8px 0" } }, error), proposal && /* @__PURE__ */ React.createElement(
     AiOpsReview,
     {
       ops: proposal.ops,
@@ -2587,13 +2503,13 @@ function ChatView({ compact, agent, model, onModel, items, todayISO, onApply, on
         agent.setProposal(null);
       }
     }
-  ), /* @__PURE__ */ React.createElement("div", { ref: foot })), agent.attached.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginBottom: 6, fontSize: compact ? 10 : 11, color: "#475569" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, "📎 ", agent.attached.length, " file", agent.attached.length === 1 ? "" : "s", ", ", attachSize(agent.attached.reduce((n, e) => n + e.size, 0)), ". The names and whatever it reads go to Anthropic."), /* @__PURE__ */ React.createElement("button", { onClick: agent.detach, disabled: busy, className: "btn btn-ghost btn-sm" }, "Remove")), /* @__PURE__ */ React.createElement("div", { className: "agent-box", style: {
+  ), /* @__PURE__ */ React.createElement("div", { ref: foot })), agent.attached.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginBottom: 6, fontSize: compact ? 10 : 11, color: "var(--muted)" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, "📎 ", agent.attached.length, " file", agent.attached.length === 1 ? "" : "s", ", ", attachSize(agent.attached.reduce((n, e) => n + e.size, 0)), ". The names and whatever it reads go to Anthropic."), /* @__PURE__ */ React.createElement("button", { onClick: agent.detach, disabled: busy, className: "btn btn-ghost btn-sm" }, "Remove")), /* @__PURE__ */ React.createElement("div", { className: "agent-box", style: {
     display: "flex",
     alignItems: "flex-end",
     gap: 8,
     flexShrink: 0,
-    background: "#fff",
-    border: "1px solid #cbd5e1",
+    background: "var(--surface)",
+    border: "1px solid var(--control)",
     borderRadius: compact ? 10 : 16,
     padding: compact ? "4px 4px 4px 9px" : "12px 12px 12px 16px",
     boxShadow: compact ? "none" : "0 4px 16px rgba(15,23,42,.08)"
@@ -2606,7 +2522,7 @@ function ChatView({ compact, agent, model, onModel, items, todayISO, onApply, on
       value: draft,
       placeholder: canAttach ? "Ask, or tell it what to do… (paste a screenshot to show it)" : "Ask, or tell it what to do…",
       "aria-label": "Message to the agent",
-      style: { flex: 1, minWidth: 0, border: "none", outline: "none", resize: "none", background: "transparent", color: "#1e293b", fontFamily: "inherit", fontSize: compact ? 12.5 : 15, lineHeight: 1.45, padding: compact ? "3px 0" : 0 },
+      style: { flex: 1, minWidth: 0, border: "none", outline: "none", resize: "none", background: "transparent", color: "var(--ink)", fontFamily: "inherit", fontSize: compact ? 12.5 : 15, lineHeight: 1.45, padding: compact ? "3px 0" : 0 },
       onChange: (e) => setDraft(e.target.value),
       onPaste,
       onKeyDown: (e) => {
@@ -2616,7 +2532,7 @@ function ChatView({ compact, agent, model, onModel, items, todayISO, onApply, on
         }
       }
     }
-  ), busy ? /* @__PURE__ */ React.createElement("button", { onClick: agent.stop, className: "btn btn-ghost btn-sm" }, "Stop") : /* @__PURE__ */ React.createElement("button", { onClick: submit, disabled: !draft.trim(), className: "btn btn-pri btn-sm" }, "Send")), !started && /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minHeight: 0, overflow: "hidden", paddingTop: 12, textAlign: "center", fontSize: 12, color: "#94a3b8", lineHeight: 1.7 } }, !compact && /* @__PURE__ */ React.createElement(React.Fragment, null, "Try: “what should I do in the next hour?” · “turn my inbox into next actions” · “which projects haven't moved?” · “how many pomodoros did I spend on the report?”")), cost > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#94a3b8", marginTop: compact ? 2 : 6, textAlign: "right" } }, "≈ $", cost.toFixed(3), " this session"));
+  ), busy ? /* @__PURE__ */ React.createElement("button", { onClick: agent.stop, className: "btn btn-ghost btn-sm" }, "Stop") : /* @__PURE__ */ React.createElement("button", { onClick: submit, disabled: !draft.trim(), className: "btn btn-pri btn-sm" }, "Send")), !started && /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minHeight: 0, overflow: "hidden", paddingTop: 12, textAlign: "center", fontSize: 13, color: "var(--muted)", lineHeight: 1.7 } }, !compact && /* @__PURE__ */ React.createElement(React.Fragment, null, "Try: “what should I do in the next hour?” · “turn my inbox into next actions” · “which projects haven't moved?” · “how many pomodoros did I spend on the report?”")), cost > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: compact ? 2 : 6, textAlign: "right" } }, "≈ $", cost.toFixed(3), " this session"));
 }
 function PromoteModal({ item, onConfirm, onClose }) {
   const actionText = item.title;
@@ -2625,7 +2541,7 @@ function PromoteModal({ item, onConfirm, onClose }) {
   const confirm = () => {
     if (can) onConfirm(outcome.trim());
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "ov", onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { className: "mbox" }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Make into a project"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 14 } }, "GTD: a project is a multi-step outcome. This action stays on as its first next action."), /* @__PURE__ */ React.createElement("div", { style: { background: "#f5f3ff", border: "1px solid #ddd6fe", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 12, color: "#5b21b6" } }, "⚡ ", /* @__PURE__ */ React.createElement("strong", null, actionText)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 6 } }, 'Project outcome — what does "done" look like?'), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "ov", onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { className: "mbox" }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Make into a project"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 14 } }, "GTD: a project is a multi-step outcome. This action stays on as its first next action."), /* @__PURE__ */ React.createElement("div", { style: { background: "var(--accent-soft)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 13, color: "var(--accent)" } }, "⚡ ", /* @__PURE__ */ React.createElement("strong", null, actionText)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 6 } }, 'Project outcome — what does "done" look like?'), /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -2673,19 +2589,19 @@ function EditModal({ item, list, ctxs, projects, onConfirm, onClose }) {
       onChange: (e) => setTitle(e.target.value),
       onKeyDown: (e) => e.key === "Enter" && !e.nativeEvent.isComposing && can && confirm()
     }
-  ), /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Note ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", fontWeight: 400, color: "#94a3b8" } }, "· details, links, what was agreed")), /* @__PURE__ */ React.createElement("textarea", { className: "in", rows: list === "reference" ? 6 : 2, style: { marginBottom: 14, resize: "vertical", fontFamily: "inherit" }, value: note, onChange: (e) => setNote(e.target.value) }), showProj && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Project"), /* @__PURE__ */ React.createElement("select", { className: "in", style: { marginBottom: 14 }, value: projectId, onChange: (e) => setProjectId(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "— none —"), (projects || []).map((p) => /* @__PURE__ */ React.createElement("option", { key: p.id, value: p.id }, "📋 ", p.title)), projectId && !(projects || []).some((p) => String(p.id) === String(projectId)) && /* @__PURE__ */ React.createElement("option", { value: projectId }, "📋 (current link)"))), showCtx && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Context"), /* @__PURE__ */ React.createElement("select", { className: "in", style: { marginBottom: 14 }, value: context, onChange: (e) => setContext(e.target.value) }, ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Energy"), /* @__PURE__ */ React.createElement("select", { className: "in", value: energy, onChange: (e) => setEnergy(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), ENERGIES.map((en) => /* @__PURE__ */ React.createElement("option", { key: en, value: en }, "🔋 ", en)))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Time needed"), /* @__PURE__ */ React.createElement("select", { className: "in", value: time, onChange: (e) => setTime(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "⏱ ", t)))))), showWait && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Waiting for whom?"), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: 14 }, value: waitingFor, onChange: (e) => setWaitingFor(e.target.value) })), showDue && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Start date (defer until)"), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: 14 }, type: "date", value: startDate, onChange: (e) => setStartDate(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Due date"), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: dueDate ? 8 : 14 }, type: "date", value: dueDate, onChange: (e) => {
+  ), /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Note ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", fontWeight: 400, color: "var(--muted)" } }, "· details, links, what was agreed")), /* @__PURE__ */ React.createElement("textarea", { className: "in", rows: list === "reference" ? 6 : 2, style: { marginBottom: 14, resize: "vertical", fontFamily: "inherit" }, value: note, onChange: (e) => setNote(e.target.value) }), showProj && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Project"), /* @__PURE__ */ React.createElement("select", { className: "in", style: { marginBottom: 14 }, value: projectId, onChange: (e) => setProjectId(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "— none —"), (projects || []).map((p) => /* @__PURE__ */ React.createElement("option", { key: p.id, value: p.id }, p.title)), projectId && !(projects || []).some((p) => String(p.id) === String(projectId)) && /* @__PURE__ */ React.createElement("option", { value: projectId }, "📋 (current link)"))), showCtx && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Context"), /* @__PURE__ */ React.createElement("select", { className: "in", style: { marginBottom: 14 }, value: context, onChange: (e) => setContext(e.target.value) }, ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Energy"), /* @__PURE__ */ React.createElement("select", { className: "in", value: energy, onChange: (e) => setEnergy(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), ENERGIES.map((en) => /* @__PURE__ */ React.createElement("option", { key: en, value: en }, "🔋 ", en)))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Time needed"), /* @__PURE__ */ React.createElement("select", { className: "in", value: time, onChange: (e) => setTime(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "—"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "⏱ ", t)))))), showWait && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Waiting for whom?"), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: 14 }, value: waitingFor, onChange: (e) => setWaitingFor(e.target.value) })), showDue && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Start date (defer until)"), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: 14 }, type: "date", value: startDate, onChange: (e) => setStartDate(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Due date"), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: dueDate ? 8 : 14 }, type: "date", value: dueDate, onChange: (e) => {
     setDueDate(e.target.value);
     if (!e.target.value) setDueTime("");
-  } }), /* @__PURE__ */ React.createElement(DateClash, { start: startDate, due: dueDate }), dueDate && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Due time ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", fontWeight: 400, color: "#cbd5e1" } }, "· optional, for appointments")), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: 14 }, type: "time", value: dueTime, onChange: (e) => setDueTime(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("button", { onClick: confirm, disabled: !can, className: "btn btn-pri", style: { flex: 1 } }, "Save"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, className: "btn btn-ghost", style: { flex: 1 } }, "Cancel"))));
+  } }), /* @__PURE__ */ React.createElement(DateClash, { start: startDate, due: dueDate }), dueDate && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: lbl }, "Due time ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", fontWeight: 400, color: "var(--control)" } }, "· optional, for appointments")), /* @__PURE__ */ React.createElement("input", { className: "in", style: { marginBottom: 14 }, type: "time", value: dueTime, onChange: (e) => setDueTime(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("button", { onClick: confirm, disabled: !can, className: "btn btn-pri", style: { flex: 1 } }, "Save"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, className: "btn btn-ghost", style: { flex: 1 } }, "Cancel"))));
 }
 function InboxFocus({ item, total, rest, onProcess, onSkip, onPick, onEdit, onSort }) {
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", padding: "48px 24px 24px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 28 } }, total, " item", total !== 1 ? "s" : "", " to process"), /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, padding: "28px", width: "100%", maxWidth: 520, boxShadow: "0 4px 24px rgba(0,0,0,.07)" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px" } }, "Up next · captured ", fmtDate(item.created)), onEdit && /* @__PURE__ */ React.createElement("button", { onClick: onEdit, title: "Fix the wording", "aria-label": "Edit this item", className: "ibtn", style: { fontSize: 14 } }, "✎")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 17, fontWeight: 600, color: "#1e293b", lineHeight: 1.45, marginBottom: 24, wordBreak: "break-word" } }, item.title), /* @__PURE__ */ React.createElement("div", { style: { background: "#f5f3ff", borderRadius: 8, padding: "9px 12px", marginBottom: 22, fontSize: 12, color: "#4f46e5", fontStyle: "italic" } }, "GTD: process top to bottom, oldest first. Make a decision on each item — never put it back."), /* @__PURE__ */ React.createElement("button", { onClick: onProcess, className: "btn btn-pri", style: { width: "100%", padding: "13px", fontSize: 14, borderRadius: 9, fontWeight: 700 } }, "Process this item →"), onSkip && /* @__PURE__ */ React.createElement("button", { onClick: onSkip, className: "btn btn-ghost", style: { width: "100%", marginTop: 8 }, title: "It stays in the Inbox; the next one comes up" }, "Not now — show the next one"), onSort && /* @__PURE__ */ React.createElement("button", { onClick: onSort, className: "btn btn-ghost", style: { width: "100%", marginTop: 8 } }, "✨ Have the Agent propose for the whole inbox")), rest && rest.length > 0 && /* @__PURE__ */ React.createElement("details", { style: { width: "100%", maxWidth: 520, marginTop: 14 } }, /* @__PURE__ */ React.createElement("summary", { style: { fontSize: 11, fontWeight: 600, color: "#64748b", cursor: "pointer", padding: "4px 2px" } }, "Also in the Inbox · ", rest.length), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 6 } }, rest.slice().reverse().map((i) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", padding: "8px 0 24px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 28 } }, total, " item", total !== 1 ? "s" : "", " to sort"), /* @__PURE__ */ React.createElement("div", { style: { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 14, padding: "28px", width: "100%", maxWidth: 520, boxShadow: "0 4px 24px rgba(0,0,0,.07)" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px" } }, "Up next · captured ", fmtDate(item.created)), onEdit && /* @__PURE__ */ React.createElement("button", { onClick: onEdit, title: "Fix the wording", "aria-label": "Edit this item", className: "ibtn", style: { fontSize: 14 } }, "✎")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 17, fontWeight: 600, color: "var(--ink)", lineHeight: 1.45, marginBottom: 24, wordBreak: "break-word" } }, item.title), /* @__PURE__ */ React.createElement("button", { onClick: onProcess, className: "btn btn-pri", style: { width: "100%", padding: "13px", fontSize: 14, borderRadius: 9, fontWeight: 700 } }, "Sort this"), onSkip && /* @__PURE__ */ React.createElement("button", { onClick: onSkip, className: "btn btn-ghost", style: { width: "100%", marginTop: 8 }, title: "It stays in the Inbox; the next one comes up" }, "Not now — show the next one"), onSort && /* @__PURE__ */ React.createElement("button", { onClick: onSort, className: "btn btn-ghost", style: { width: "100%", marginTop: 8 } }, "✨ Have the Agent propose for the whole inbox")), rest && rest.length > 0 && /* @__PURE__ */ React.createElement("details", { style: { width: "100%", maxWidth: 520, marginTop: 14 } }, /* @__PURE__ */ React.createElement("summary", { style: { fontSize: 12, fontWeight: 600, color: "var(--muted)", cursor: "pointer", padding: "4px 2px" } }, "Also in the Inbox · ", rest.length), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 6 } }, rest.slice().reverse().map((i) => /* @__PURE__ */ React.createElement(
     "button",
     {
       key: i.id,
       onClick: () => onPick(i),
       title: "Bring this one up",
-      style: { textAlign: "left", padding: "7px 10px", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 7, cursor: "pointer", fontSize: 12, color: "#334155", wordBreak: "break-word" }
+      style: { textAlign: "left", padding: "7px 10px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 7, cursor: "pointer", fontSize: 13, color: "var(--ink)", wordBreak: "break-word" }
     },
     i.title
   )))));
@@ -2714,17 +2630,17 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
     return () => clearInterval(id);
   }, [phase]);
   const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200 };
-  const box = { background: "#fff", borderRadius: 14, padding: 22, width: 420, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
+  const box = { background: "var(--surface)", borderRadius: 14, padding: 22, width: 420, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
   const Opt = ({ bg, border, color, onClick, children }) => /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick,
       className: "opt",
-      style: { padding: "9px 12px", background: bg, border: `1px solid ${border}`, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 500, textAlign: "left", color, width: "100%" }
+      style: { padding: "9px 12px", background: bg, border: `1px solid ${border}`, borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 500, textAlign: "left", color, width: "100%" }
     },
     children
   );
-  const Divider = ({ label }) => /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, margin: "12px 0 8px" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 1, background: "#e2e8f0" } }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px" } }, label), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 1, background: "#e2e8f0" } }));
+  const Divider = ({ label }) => /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, margin: "12px 0 8px" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 1, background: "var(--line)" } }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px" } }, label), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 1, background: "var(--line)" } }));
   const tabBtn = (label, active, onClick) => /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -2732,13 +2648,13 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
       style: {
         flex: 1,
         padding: "8px",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 600,
-        border: `1.5px solid ${active ? "#6366f1" : "#e2e8f0"}`,
+        border: `1.5px solid ${active ? "var(--accent)" : "var(--line)"}`,
         borderRadius: 7,
         cursor: "pointer",
-        background: active ? "#6366f1" : "#fff",
-        color: active ? "#fff" : "#64748b"
+        background: active ? "var(--accent)" : "var(--surface)",
+        color: active ? "var(--on-accent)" : "var(--muted)"
       }
     },
     label
@@ -2748,18 +2664,18 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
     const secs = secsLeft % 60;
     const timeStr = `${mins}:${secs.toString().padStart(2, "0")}`;
     const over = secsLeft === 0;
-    return /* @__PURE__ */ React.createElement("div", { style: overlay }, /* @__PURE__ */ React.createElement("div", { style: { ...box, textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: "#10b981", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 12 } }, "Do it now"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 600, color: "#1e293b", lineHeight: 1.4, marginBottom: 20 } }, item.title), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 52, fontWeight: 800, letterSpacing: "-2px", color: over ? "#ef4444" : secsLeft <= 30 ? "#f59e0b" : "#10b981", marginBottom: 6, fontVariantNumeric: "tabular-nums" } }, timeStr), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#94a3b8", marginBottom: 24 } }, over ? "Time's up — did you finish?" : "2-minute timer running…"), /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", { style: overlay }, /* @__PURE__ */ React.createElement("div", { style: { ...box, textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--ok)", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 12 } }, "Do it now"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 600, color: "var(--ink)", lineHeight: 1.4, marginBottom: 20 } }, item.title), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 52, fontWeight: 800, letterSpacing: "-2px", color: over ? "var(--red)" : secsLeft <= 30 ? "var(--now)" : "var(--ok)", marginBottom: 6, fontVariantNumeric: "tabular-nums" } }, timeStr), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 24 } }, over ? "Time's up — did you finish?" : "2-minute timer running…"), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => onMove("done", { doneAt: ts() }),
-        style: { width: "100%", padding: "13px", background: "#10b981", color: "#fff", border: "none", borderRadius: 9, cursor: "pointer", fontSize: 14, fontWeight: 700, marginBottom: 8 }
+        style: { width: "100%", padding: "13px", background: "var(--ok)", color: "var(--on-accent)", border: "none", borderRadius: 9, cursor: "pointer", fontSize: 14, fontWeight: 700, marginBottom: 8 }
       },
       "✓ Done — back to inbox"
     ), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => setPhase("main"),
-        style: { width: "100%", padding: "9px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 9, cursor: "pointer", fontSize: 12, color: "#64748b" }
+        style: { width: "100%", padding: "9px", background: "transparent", border: "1px solid var(--line)", borderRadius: 9, cursor: "pointer", fontSize: 13, color: "var(--muted)" }
       },
       "Takes longer — defer it instead"
     )));
@@ -2774,10 +2690,10 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
       "button",
       {
         onClick: () => setPhase("main"),
-        style: { background: "none", border: "none", cursor: "pointer", color: "#6366f1", fontSize: 12, marginBottom: 12, padding: 0 }
+        style: { background: "none", border: "none", cursor: "pointer", color: "var(--accent)", fontSize: 13, marginBottom: 12, padding: 0 }
       },
       "← Back"
-    ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Define the next action"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 10 } }, "GTD: the inbox note is just a reminder — name the concrete, physical action you'll actually do."), /* @__PURE__ */ React.createElement("div", { style: { background: "#f5f3ff", border: "1px solid #ddd6fe", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 12, color: "#5b21b6" } }, "💭 ", /* @__PURE__ */ React.createElement("strong", null, kept)), /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "Define the next action"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 10 } }, "GTD: the inbox note is just a reminder — name the concrete, physical action you'll actually do."), /* @__PURE__ */ React.createElement("div", { style: { background: "var(--accent-soft)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 13, color: "var(--accent)" } }, "💭 ", /* @__PURE__ */ React.createElement("strong", null, kept)), /* @__PURE__ */ React.createElement(
       "input",
       {
         autoFocus: true,
@@ -2789,7 +2705,7 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         className: "in",
         style: { marginBottom: 8 }
       }
-    ), (projects || []).length > 0 && /* @__PURE__ */ React.createElement("select", { value: naProj, onChange: (e) => setNaProj(e.target.value), "aria-label": "Project", className: "in in-sm", style: { marginBottom: 8 } }, /* @__PURE__ */ React.createElement("option", { value: "" }, "📋 No project"), projects.map((p) => /* @__PURE__ */ React.createElement("option", { key: p.id, value: p.id }, "📋 ", p.title))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 7, marginBottom: 8 } }, /* @__PURE__ */ React.createElement("select", { value: naCtx, onChange: (e) => setNaCtx(e.target.value), "aria-label": "Context", className: "in in-sm" }, ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))), /* @__PURE__ */ React.createElement("select", { value: naEnergy, onChange: (e) => setNaEnergy(e.target.value), "aria-label": "Energy needed", className: "in in-sm" }, /* @__PURE__ */ React.createElement("option", { value: "" }, "🔋 —"), ENERGIES.map((en) => /* @__PURE__ */ React.createElement("option", { key: en, value: en }, "🔋 ", en))), /* @__PURE__ */ React.createElement("select", { value: naTime, onChange: (e) => setNaTime(e.target.value), "aria-label": "Time needed", className: "in in-sm" }, /* @__PURE__ */ React.createElement("option", { value: "" }, "⏱ —"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "⏱ ", t)))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#64748b", fontWeight: 600 } }, "Start (defer until)", /* @__PURE__ */ React.createElement(
+    ), (projects || []).length > 0 && /* @__PURE__ */ React.createElement("select", { value: naProj, onChange: (e) => setNaProj(e.target.value), "aria-label": "Project", className: "in in-sm", style: { marginBottom: 8 } }, /* @__PURE__ */ React.createElement("option", { value: "" }, "📋 No project"), projects.map((p) => /* @__PURE__ */ React.createElement("option", { key: p.id, value: p.id }, p.title))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 7, marginBottom: 8 } }, /* @__PURE__ */ React.createElement("select", { value: naCtx, onChange: (e) => setNaCtx(e.target.value), "aria-label": "Context", className: "in in-sm" }, ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))), /* @__PURE__ */ React.createElement("select", { value: naEnergy, onChange: (e) => setNaEnergy(e.target.value), "aria-label": "Energy needed", className: "in in-sm" }, /* @__PURE__ */ React.createElement("option", { value: "" }, "🔋 —"), ENERGIES.map((en) => /* @__PURE__ */ React.createElement("option", { key: en, value: en }, "🔋 ", en))), /* @__PURE__ */ React.createElement("select", { value: naTime, onChange: (e) => setNaTime(e.target.value), "aria-label": "Time needed", className: "in in-sm" }, /* @__PURE__ */ React.createElement("option", { value: "" }, "⏱ —"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "⏱ ", t)))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, color: "var(--muted)", fontWeight: 600 } }, "Start (defer until)", /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "date",
@@ -2797,7 +2713,7 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         onChange: (e) => setNaStart(e.target.value),
         className: "in in-sm"
       }
-    )), /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#64748b", fontWeight: 600 } }, "Due", /* @__PURE__ */ React.createElement(
+    )), /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, color: "var(--muted)", fontWeight: 600 } }, "Due", /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "date",
@@ -2808,7 +2724,7 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         },
         className: "in in-sm"
       }
-    ), /* @__PURE__ */ React.createElement(DateClash, { start: naStart, due: naDue })), naDue && /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#64748b", fontWeight: 600, gridColumn: "1 / -1" }, title: "Optional — set a time only for a real appointment" }, "Due time (optional)", /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement(DateClash, { start: naStart, due: naDue })), naDue && /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, color: "var(--muted)", fontWeight: 600, gridColumn: "1 / -1" }, title: "Optional — set a time only for a real appointment" }, "Due time (optional)", /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "time",
@@ -2824,12 +2740,12 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         style: {
           width: "100%",
           padding: "10px",
-          background: can ? "#6366f1" : "#e2e8f0",
-          color: can ? "#fff" : "#94a3b8",
+          background: can ? "var(--accent)" : "var(--line)",
+          color: can ? "var(--on-accent)" : "var(--muted)",
           border: "none",
           borderRadius: 8,
           cursor: can ? "pointer" : "default",
-          fontSize: 13,
+          fontSize: 14,
           fontWeight: 600
         }
       },
@@ -2846,10 +2762,10 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
       "button",
       {
         onClick: () => setPhase("main"),
-        style: { background: "none", border: "none", cursor: "pointer", color: "#6366f1", fontSize: 12, marginBottom: 12, padding: 0 }
+        style: { background: "none", border: "none", cursor: "pointer", color: "var(--accent)", fontSize: 13, marginBottom: 12, padding: 0 }
       },
       "← Back"
-    ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "New project"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 10 } }, "GTD: name the outcome, then give it a first next action or a waiting-for."), /* @__PURE__ */ React.createElement("label", { className: "fld", style: { marginBottom: 12 } }, /* @__PURE__ */ React.createElement("span", null, "Outcome — what does done look like?"), /* @__PURE__ */ React.createElement("input", { className: "in", value: title, onChange: (e) => setTitle(e.target.value) })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginBottom: 14 } }, tabBtn("⚡ Next Action", firstType === "next", () => setFirstType("next")), tabBtn("⏳ Waiting For", firstType === "waiting", () => setFirstType("waiting"))), firstType === "next" ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 3 } }, "New project"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 10 } }, "GTD: name the outcome, then give it a first next action or a waiting-for."), /* @__PURE__ */ React.createElement("label", { className: "fld", style: { marginBottom: 12 } }, /* @__PURE__ */ React.createElement("span", null, "Outcome — what does done look like?"), /* @__PURE__ */ React.createElement("input", { className: "in", value: title, onChange: (e) => setTitle(e.target.value) })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, marginBottom: 14 } }, tabBtn("⚡ Next Action", firstType === "next", () => setFirstType("next")), tabBtn("⏳ Waiting For", firstType === "waiting", () => setFirstType("waiting"))), firstType === "next" ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(
       "input",
       {
         autoFocus: true,
@@ -2857,17 +2773,17 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         onChange: (e) => setNaTitle(e.target.value),
         onKeyDown: (e) => e.key === "Enter" && canConfirm && confirm(),
         placeholder: "What is the very next physical action?",
-        style: { width: "100%", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, outline: "none", marginBottom: 8 }
+        style: { width: "100%", padding: "8px 10px", border: "1px solid var(--control)", borderRadius: 8, fontSize: 14, outline: "none", marginBottom: 8 }
       }
     ), /* @__PURE__ */ React.createElement(
       "select",
       {
         value: naCtx,
         onChange: (e) => setNaCtx(e.target.value),
-        style: { width: "100%", padding: "7px 9px", border: "1px solid #d1d5db", borderRadius: 7, fontSize: 12, background: "#fff", marginBottom: 8 }
+        style: { width: "100%", padding: "7px 9px", border: "1px solid var(--control)", borderRadius: 7, fontSize: 13, background: "var(--surface)", marginBottom: 8 }
       },
       ctxs.map((c) => /* @__PURE__ */ React.createElement("option", { key: c }, c))
-    ), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#64748b", fontWeight: 600 } }, "Start (defer until)", /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, color: "var(--muted)", fontWeight: 600 } }, "Start (defer until)", /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "date",
@@ -2875,7 +2791,7 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         onChange: (e) => setNaStart(e.target.value),
         className: "in in-sm"
       }
-    )), /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#64748b", fontWeight: 600 } }, "Due", /* @__PURE__ */ React.createElement(
+    )), /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, color: "var(--muted)", fontWeight: 600 } }, "Due", /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "date",
@@ -2886,7 +2802,7 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         },
         className: "in in-sm"
       }
-    ), /* @__PURE__ */ React.createElement(DateClash, { start: naStart, due: naDue })), naDue && /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11, color: "#64748b", fontWeight: 600, gridColumn: "1 / -1" }, title: "Optional — set a time only for a real appointment" }, "Due time (optional)", /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement(DateClash, { start: naStart, due: naDue })), naDue && /* @__PURE__ */ React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, color: "var(--muted)", fontWeight: 600, gridColumn: "1 / -1" }, title: "Optional — set a time only for a real appointment" }, "Due time (optional)", /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "time",
@@ -2902,7 +2818,7 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         onChange: (e) => setWaitTxt(e.target.value),
         onKeyDown: (e) => e.key === "Enter" && canConfirm && confirm(),
         placeholder: "Waiting for whom / what?",
-        style: { width: "100%", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, outline: "none", marginBottom: 14 }
+        style: { width: "100%", padding: "8px 10px", border: "1px solid var(--control)", borderRadius: 8, fontSize: 14, outline: "none", marginBottom: 14 }
       }
     ), /* @__PURE__ */ React.createElement(
       "button",
@@ -2912,12 +2828,12 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
         style: {
           width: "100%",
           padding: "10px",
-          background: canConfirm ? "#6366f1" : "#e2e8f0",
-          color: canConfirm ? "#fff" : "#94a3b8",
+          background: canConfirm ? "var(--accent)" : "var(--line)",
+          color: canConfirm ? "var(--on-accent)" : "var(--muted)",
           border: "none",
           borderRadius: 8,
           cursor: canConfirm ? "pointer" : "default",
-          fontSize: 13,
+          fontSize: 14,
           fontWeight: 600
         }
       },
@@ -2957,42 +2873,42 @@ function ProcessModal({ item, ctxs, projects, ai, onMove, onMoveAsProject, onTra
       style: {
         width: "100%",
         padding: "9px 12px",
-        background: ai.online ? "#faf5ff" : "#f8fafc",
-        border: `1.5px solid ${ai.online ? "#c4b5fd" : "#e2e8f0"}`,
+        background: ai.online ? "var(--accent-soft)" : "var(--bg)",
+        border: `1.5px solid ${ai.online ? "var(--line)" : "var(--line)"}`,
         borderRadius: 8,
         cursor: ai.online ? "pointer" : "default",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 600,
-        color: ai.online ? "#5b21b6" : "#94a3b8",
+        color: ai.online ? "var(--accent)" : "var(--muted)",
         textAlign: "left",
         marginBottom: 4
       }
     },
     "✨ Ask Claude to clarify this",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: ai.online ? "#8b5cf6" : "#cbd5e1", marginTop: 2 } }, "Suggests where it belongs — you approve before anything changes")
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: ai.online ? "var(--accent)" : "var(--control)", marginTop: 2 } }, "Suggests where it belongs — you approve before anything changes")
   )), /* @__PURE__ */ React.createElement(Divider, { label: "Actionable" }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setPhase("doit"),
-      style: { padding: "9px 12px", background: "#ecfdf5", border: "1.5px solid #34d399", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, textAlign: "left", color: "#065f46", width: "100%" }
+      style: { padding: "9px 12px", background: "var(--ok-soft)", border: "1.5px solid var(--ok)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, textAlign: "left", color: "var(--ok)", width: "100%" }
     },
     "✅ Do it now — under 2 minutes",
-    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#10b981", marginTop: 2 } }, "Starts a 2-min timer — mark done when finished")
-  ), /* @__PURE__ */ React.createElement(Opt, { bg: "#f5f3ff", border: "#c4b5fd", color: "#5b21b6", onClick: () => {
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--ok)", marginTop: 2 } }, "Starts a 2-min timer — mark done when finished")
+  ), /* @__PURE__ */ React.createElement(Opt, { bg: "var(--accent-soft)", border: "var(--line)", color: "var(--accent)", onClick: () => {
     setNaTitle(kept);
     setNaCtx("@anywhere");
     setNaDue("");
     setNaDueTime("");
     setNaStart("");
     setPhase("next");
-  } }, "⚡ Next Action — you do it"), /* @__PURE__ */ React.createElement(Opt, { bg: "#f5f3ff", border: "#ddd6fe", color: "#4338ca", onClick: () => {
+  } }, "⚡ Next Action — you do it"), /* @__PURE__ */ React.createElement(Opt, { bg: "var(--accent-soft)", border: "var(--line)", color: "var(--accent)", onClick: () => {
     setNaTitle("");
     setNaCtx("@anywhere");
     setNaDue("");
     setNaDueTime("");
     setNaStart("");
     setPhase("project");
-  } }, "📋 Project — multiple steps needed"), /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid #fde68a", borderRadius: 8, padding: 8, background: "#fffdf5", display: "flex", flexDirection: "column", gap: 6 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 7 } }, /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "From whom"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", value: from, onChange: (e) => setFrom(e.target.value), placeholder: "Person / source" })), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Follow up by"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "date", value: due, onChange: (e) => setDue(e.target.value) }))), /* @__PURE__ */ React.createElement(Opt, { bg: "#fffbeb", border: "#fde68a", color: "#92400e", onClick: () => onMove("waiting", { title: kept, waitingFor: from.trim(), dueDate: due }) }, "⏳ Waiting For — someone else does it"))), /* @__PURE__ */ React.createElement(Divider, { label: "Not actionable" }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, /* @__PURE__ */ React.createElement(Opt, { bg: "#f0fdf4", border: "#86efac", color: "#166534", onClick: () => onMove("someday", { title: kept }) }, "🌟 Someday/Maybe — revisit when the time is right"), /* @__PURE__ */ React.createElement(Opt, { bg: "#eff6ff", border: "#93c5fd", color: "#1e40af", onClick: () => onMove("reference", { title: kept }) }, "📁 Reference — keep for future lookup"), /* @__PURE__ */ React.createElement(Opt, { bg: "#f8fafc", border: "#e2e8f0", color: "#475569", onClick: onTrash }, "🗑️ Trash — not needed")), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, fontSize: 11, color: "#64748b", textAlign: "center", fontStyle: "italic" } }, "Click outside or press Esc to come back to this item later.")));
+  } }, "📋 Project — multiple steps needed"), /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--now)", borderRadius: 8, padding: 8, background: "var(--now-soft)", display: "flex", flexDirection: "column", gap: 6 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 7 } }, /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "From whom"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", value: from, onChange: (e) => setFrom(e.target.value), placeholder: "Person / source" })), /* @__PURE__ */ React.createElement("label", { className: "fld" }, /* @__PURE__ */ React.createElement("span", null, "Follow up by"), /* @__PURE__ */ React.createElement("input", { className: "in in-sm", type: "date", value: due, onChange: (e) => setDue(e.target.value) }))), /* @__PURE__ */ React.createElement(Opt, { bg: "var(--now-soft)", border: "var(--now)", color: "var(--now)", onClick: () => onMove("waiting", { title: kept, waitingFor: from.trim(), dueDate: due }) }, "⏳ Waiting For — someone else does it"))), /* @__PURE__ */ React.createElement(Divider, { label: "Not actionable" }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, /* @__PURE__ */ React.createElement(Opt, { bg: "var(--ok-soft)", border: "var(--ok)", color: "var(--ok)", onClick: () => onMove("someday", { title: kept }) }, "🌟 Someday/Maybe — revisit when the time is right"), /* @__PURE__ */ React.createElement(Opt, { bg: "var(--accent-soft)", border: "var(--line)", color: "var(--accent)", onClick: () => onMove("reference", { title: kept }) }, "📁 Reference — keep for future lookup"), /* @__PURE__ */ React.createElement(Opt, { bg: "var(--bg)", border: "var(--line)", color: "var(--muted)", onClick: onTrash }, "🗑️ Trash — not needed")), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, fontSize: 12, color: "var(--muted)", textAlign: "center", fontStyle: "italic" } }, "Click outside or press Esc to come back to this item later.")));
 }
 function PomoSettings({ config, onChange }) {
   const [draft, setDraft] = useState({});
@@ -3002,7 +2918,7 @@ function PomoSettings({ config, onChange }) {
     if (draft[k] !== "") onChange(pomoSettings({ ...config, [k]: draft[k] }));
     setDraft((d) => ({ ...d, [k]: null }));
   };
-  return /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid #e2e8f0", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10 } }, fields.map(([k, label, unit]) => /* @__PURE__ */ React.createElement("label", { key: k, style: { fontSize: 11, color: "#475569", fontWeight: 600 } }, label, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontWeight: 400 } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--line)", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10 } }, fields.map(([k, label, unit]) => /* @__PURE__ */ React.createElement("label", { key: k, style: { fontSize: 12, color: "var(--muted)", fontWeight: 600 } }, label, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontWeight: 400 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "number",
@@ -3017,7 +2933,7 @@ function PomoSettings({ config, onChange }) {
         if (e.key === "Enter") e.target.blur();
       }
     }
-  ), unit)))), /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 6, marginTop: 10, fontSize: 12, color: "#475569" } }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: !!config.atWork, onChange: (e) => onChange(pomoSettings({ ...config, atWork: e.target.checked })) }), "No long break in office hours (Mon–Fri 8:00–11:30, 13:00–17:00)"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 6 } }, "Syncs to your other devices. A session already running keeps its length."));
+  ), unit)))), /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 6, marginTop: 10, fontSize: 13, color: "var(--muted)" } }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: !!config.atWork, onChange: (e) => onChange(pomoSettings({ ...config, atWork: e.target.checked })) }), "No long break in office hours (Mon–Fri 8:00–11:30, 13:00–17:00)"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 6 } }, "Syncs to your other devices. A session already running keeps its length."));
 }
 function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, ai, onClose }) {
   const total = LISTS.reduce((n, l) => n + (counts[l] || 0), 0);
@@ -3038,15 +2954,15 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
     setKey("");
   };
   const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200 };
-  const box = { background: "#fff", borderRadius: 14, padding: 22, width: 420, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
-  const card = (bg, border, color) => ({ padding: "11px 13px", background: bg, border: `1.5px solid ${border}`, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color, textAlign: "left", width: "100%" });
-  const head = { fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 };
+  const box = { background: "var(--surface)", borderRadius: 14, padding: 22, width: 420, maxWidth: "92vw", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.2)" };
+  const card = (bg, border, color) => ({ padding: "11px 13px", background: bg, border: `1.5px solid ${border}`, borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, color, textAlign: "left", width: "100%" });
+  const head = { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 };
   const c = cloud || {};
-  return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 4 } }, "⚙ Settings"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#64748b", marginBottom: 14, lineHeight: 1.5 } }, "Keep devices in sync via your own OneDrive, or move data manually with a file.", /* @__PURE__ */ React.createElement("strong", null, " ", total), " item", total !== 1 ? "s" : "", " on this device", archiveCount ? ` (+ ${archiveCount} archived)` : "", "."), /* @__PURE__ */ React.createElement("div", { style: head }, "Cloud sync — OneDrive"), !c.configured ? /* @__PURE__ */ React.createElement("div", { style: { padding: "11px 13px", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, fontSize: 11, color: "#92400e", lineHeight: 1.5, marginBottom: 16 } }, "Not set up yet. Register a free Azure app, paste its ", /* @__PURE__ */ React.createElement("strong", null, "client ID"), " into", /* @__PURE__ */ React.createElement("code", { style: { background: "#fef3c7", padding: "0 4px", borderRadius: 3, margin: "0 2px" } }, "MS_CLIENT_ID"), "in ", /* @__PURE__ */ React.createElement("code", { style: { background: "#fef3c7", padding: "0 4px", borderRadius: 3 } }, "index.html"), ", then reload. See the README → “Cloud sync via OneDrive”.") : !c.account ? /* @__PURE__ */ React.createElement("button", { onClick: c.onConnect, style: { ...card("#eff6ff", "#3b82f6", "#1e40af"), marginBottom: 16 } }, "☁ Connect OneDrive", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#3b82f6", marginTop: 2 } }, "Sign in with your Microsoft account — syncs every device, no server")) : /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid #e2e8f0", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: "#1e293b", marginBottom: 2 } }, "☁ Connected"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 2, wordBreak: "break-all" } }, c.account.username || "OneDrive"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#94a3b8", marginBottom: 10 } }, c.syncing ? "Syncing…" : c.failed ? /* @__PURE__ */ React.createElement("span", { style: { color: "#b91c1c", fontWeight: 600 } }, "The last sync failed", c.lastSynced ? ` — last good one ${relTime(c.lastSynced)}` : "", ". If Sync now fails too, sign in again.") : c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7, flexWrap: "wrap" } }, c.failed && !c.syncing && /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: overlay, onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 700, marginBottom: 4 } }, "⚙ Settings"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)", marginBottom: 14, lineHeight: 1.5 } }, "Keep devices in sync via your own OneDrive, or move data manually with a file.", /* @__PURE__ */ React.createElement("strong", null, " ", total), " item", total !== 1 ? "s" : "", " on this device", archiveCount ? ` (+ ${archiveCount} archived)` : "", "."), /* @__PURE__ */ React.createElement("div", { style: head }, "Cloud sync — OneDrive"), !c.configured ? /* @__PURE__ */ React.createElement("div", { style: { padding: "11px 13px", background: "var(--now-soft)", border: "1px solid var(--now)", borderRadius: 8, fontSize: 12, color: "var(--now)", lineHeight: 1.5, marginBottom: 16 } }, "Not set up yet. Register a free Azure app, paste its ", /* @__PURE__ */ React.createElement("strong", null, "client ID"), " into", /* @__PURE__ */ React.createElement("code", { style: { background: "var(--now-soft)", padding: "0 4px", borderRadius: 3, margin: "0 2px" } }, "MS_CLIENT_ID"), "in ", /* @__PURE__ */ React.createElement("code", { style: { background: "var(--now-soft)", padding: "0 4px", borderRadius: 3 } }, "index.html"), ", then reload. See the README → “Cloud sync via OneDrive”.") : !c.account ? /* @__PURE__ */ React.createElement("button", { onClick: c.onConnect, style: { ...card("var(--accent-soft)", "var(--accent)", "var(--accent)"), marginBottom: 16 } }, "☁ Connect OneDrive", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 2 } }, "Sign in with your Microsoft account — syncs every device, no server")) : /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--line)", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: "var(--ink)", marginBottom: 2 } }, "☁ Connected"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 2, wordBreak: "break-all" } }, c.account.username || "OneDrive"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 10 } }, c.syncing ? "Syncing…" : c.failed ? /* @__PURE__ */ React.createElement("span", { style: { color: "var(--red)", fontWeight: 600 } }, "The last sync failed", c.lastSynced ? ` — last good one ${relTime(c.lastSynced)}` : "", ". If Sync now fails too, sign in again.") : c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7, flexWrap: "wrap" } }, c.failed && !c.syncing && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: c.onConnect,
-      style: { flex: 1, padding: "7px", background: "#fff", border: "1px solid #fca5a5", borderRadius: 7, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#b91c1c" }
+      style: { flex: 1, padding: "7px", background: "var(--surface)", border: "1px solid var(--red)", borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--red)" }
     },
     "Sign in again"
   ), /* @__PURE__ */ React.createElement(
@@ -3054,17 +2970,17 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
     {
       onClick: c.onSyncNow,
       disabled: c.syncing,
-      style: { flex: 1, padding: "7px", background: c.syncing ? "#e2e8f0" : "#6366f1", color: c.syncing ? "#94a3b8" : "#fff", border: "none", borderRadius: 7, cursor: c.syncing ? "default" : "pointer", fontSize: 12, fontWeight: 600 }
+      style: { flex: 1, padding: "7px", background: c.syncing ? "var(--line)" : "var(--accent)", color: c.syncing ? "var(--muted)" : "var(--on-accent)", border: "none", borderRadius: 7, cursor: c.syncing ? "default" : "pointer", fontSize: 13, fontWeight: 600 }
     },
     c.syncing ? "Syncing…" : "↻ Sync now"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: c.onDisconnect,
-      style: { padding: "7px 12px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 7, cursor: "pointer", fontSize: 12, color: "#64748b" }
+      style: { padding: "7px 12px", background: "transparent", border: "1px solid var(--line)", borderRadius: 7, cursor: "pointer", fontSize: 13, color: "var(--muted)" }
     },
     "Disconnect"
-  ))), /* @__PURE__ */ React.createElement("div", { style: head }, "Claude — AI assistant"), !a.hasKey ? /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid #e2e8f0", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", lineHeight: 1.5, marginBottom: 8 } }, "Paste an Anthropic API key to turn on Clarify, project breakdowns, the Weekly Review coach and the Agent. Leave it blank and the app behaves exactly as before."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
+  ))), /* @__PURE__ */ React.createElement("div", { style: head }, "Claude — AI assistant"), !a.hasKey ? /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--line)", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", lineHeight: 1.5, marginBottom: 8 } }, "Paste an Anthropic API key to turn on Clarify, project breakdowns, the Weekly Review coach and the Agent. Leave it blank and the app behaves exactly as before."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       className: "in in-sm",
@@ -3077,27 +2993,27 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
       onChange: (e) => setKey(e.target.value),
       onKeyDown: (e) => e.key === "Enter" && saveKey()
     }
-  ), /* @__PURE__ */ React.createElement("button", { onClick: saveKey, className: "btn btn-pri btn-sm" }, "Save")), keyWarn && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#b45309", marginTop: 6 } }, keyWarn), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 6 } }, "Get one at console.anthropic.com. Each device needs its own — the key is never synced.")) : /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid #e2e8f0", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: "#1e293b", marginBottom: 2 } }, "✨ Key saved"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginBottom: 2, wordBreak: "break-all" } }, a.masked), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 7, fontSize: 10, color: "#94a3b8", marginBottom: 10 } }, /* @__PURE__ */ React.createElement(ModelSelect, { value: a.model, onChange: a.onModel }), !a.online && "offline"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7 } }, /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("button", { onClick: saveKey, className: "btn btn-pri btn-sm" }, "Save")), keyWarn && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--now)", marginTop: 6 } }, keyWarn), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 6 } }, "Get one at console.anthropic.com. Each device needs its own — the key is never synced.")) : /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--line)", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: "var(--ink)", marginBottom: 2 } }, "✨ Key saved"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 2, wordBreak: "break-all" } }, a.masked), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--muted)", marginBottom: 10 } }, /* @__PURE__ */ React.createElement(ModelSelect, { value: a.model, onChange: a.onModel }), !a.online && "offline"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: a.onTest,
       disabled: a.test === "…",
-      style: { flex: 1, padding: "7px", background: a.test === "…" ? "#e2e8f0" : "#6366f1", color: a.test === "…" ? "#94a3b8" : "#fff", border: "none", borderRadius: 7, cursor: a.test === "…" ? "default" : "pointer", fontSize: 12, fontWeight: 600 }
+      style: { flex: 1, padding: "7px", background: a.test === "…" ? "var(--line)" : "var(--accent)", color: a.test === "…" ? "var(--muted)" : "var(--on-accent)", border: "none", borderRadius: 7, cursor: a.test === "…" ? "default" : "pointer", fontSize: 13, fontWeight: 600 }
     },
     a.test === "…" ? "Testing…" : "↻ Test key"
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: a.onClear,
-      style: { padding: "7px 12px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: 7, cursor: "pointer", fontSize: 12, color: "#64748b" }
+      style: { padding: "7px 12px", background: "transparent", border: "1px solid var(--line)", borderRadius: 7, cursor: "pointer", fontSize: 13, color: "var(--muted)" }
     },
     "Remove"
-  )), a.test && a.test !== "…" && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, marginTop: 8, color: a.test.ok ? "#065f46" : "#b91c1c" } }, a.test.ok ? "✓ The key works." : a.test.msg)), /* @__PURE__ */ React.createElement("div", { style: { padding: "11px 13px", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, fontSize: 11, color: "#92400e", lineHeight: 1.5, marginBottom: 16 } }, "The key is stored unencrypted in this device's browser storage. It is never synced to OneDrive and never written into a backup file — but any script running on this page could read it. Use a key with a ", /* @__PURE__ */ React.createElement("strong", null, "spend limit"), " set in the Anthropic Console, and revoke it if you lose the device."), /* @__PURE__ */ React.createElement("div", { style: head }, "Pomodoro"), /* @__PURE__ */ React.createElement(PomoSettings, { config: pomoConfig, onChange: onPomoConfig }), /* @__PURE__ */ React.createElement("div", { style: head }, "Contexts"), /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid #e2e8f0", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 } }, (contexts || []).map((c2) => /* @__PURE__ */ React.createElement("span", { key: c2, className: "chip", style: { display: "inline-flex", alignItems: "center", gap: 5, cursor: "default" } }, c2, c2 !== "@anywhere" && /* @__PURE__ */ React.createElement(
+  )), a.test && a.test !== "…" && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, marginTop: 8, color: a.test.ok ? "var(--ok)" : "var(--red)" } }, a.test.ok ? "✓ The key works." : a.test.msg)), /* @__PURE__ */ React.createElement("div", { style: { padding: "11px 13px", background: "var(--now-soft)", border: "1px solid var(--now)", borderRadius: 8, fontSize: 12, color: "var(--now)", lineHeight: 1.5, marginBottom: 16 } }, "The key is stored unencrypted in this device's browser storage. It is never synced to OneDrive and never written into a backup file — but any script running on this page could read it. Use a key with a ", /* @__PURE__ */ React.createElement("strong", null, "spend limit"), " set in the Anthropic Console, and revoke it if you lose the device."), /* @__PURE__ */ React.createElement("div", { style: head }, "Pomodoro"), /* @__PURE__ */ React.createElement(PomoSettings, { config: pomoConfig, onChange: onPomoConfig }), /* @__PURE__ */ React.createElement("div", { style: head }, "Contexts"), /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--line)", borderRadius: 8, padding: "11px 13px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 } }, (contexts || []).map((c2) => /* @__PURE__ */ React.createElement("span", { key: c2, className: "chip", style: { display: "inline-flex", alignItems: "center", gap: 5, cursor: "default" } }, c2, c2 !== "@anywhere" && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => onDelContext(c2),
       title: `Remove ${c2}`,
-      style: { background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 12, lineHeight: 1, padding: 0 }
+      style: { background: "none", border: "none", cursor: "pointer", color: "var(--muted)", fontSize: 13, lineHeight: 1, padding: 0 }
     },
     "×"
   )))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
@@ -3110,7 +3026,7 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
       onChange: (e) => setNewCtx(e.target.value),
       onKeyDown: (e) => e.key === "Enter" && fireAddCtx()
     }
-  ), /* @__PURE__ */ React.createElement("button", { onClick: fireAddCtx, className: "btn btn-pri btn-sm" }, "Add")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 6 } }, "Contexts live in your data and sync everywhere. Removing one doesn't touch existing items.")), window.AndroidWidget ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", lineHeight: 1.5, border: "1px solid #e2e8f0", borderRadius: 8, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("strong", null, "Backup files"), " can't be saved or opened inside the Android app. Use the desktop app or a browser; OneDrive already holds this phone's data.") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: head }, "Export"), /* @__PURE__ */ React.createElement("button", { onClick: onExport, style: { ...card("#f5f3ff", "#6366f1", "#4338ca"), marginBottom: 16 } }, "💾 Save backup file", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#6366f1", marginTop: 2 } }, "Downloads gtd-backup-….json (uses the share sheet on phones)")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 } }, "Import from a backup file"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("merge"), style: card("#f0fdf4", "#10b981", "#065f46") }, "➕ Merge — keep both", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#10b981", marginTop: 2 } }, "Adds the file's items to this device (same items aren't duplicated)")), /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("replace"), style: card("#fef2f2", "#fca5a5", "#b91c1c") }, "♻️ Replace — overwrite this device", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 400, color: "#ef4444", marginTop: 2 } }, "Discards what's here and loads the file exactly")))), /* @__PURE__ */ React.createElement(UpdateCheck, null), /* @__PURE__ */ React.createElement("button", { onClick: onClose, className: "btn btn-ghost btn-sm", style: { marginTop: 14, width: "100%" } }, "Close")));
+  ), /* @__PURE__ */ React.createElement("button", { onClick: fireAddCtx, className: "btn btn-pri btn-sm" }, "Add")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 6 } }, "Contexts live in your data and sync everywhere. Removing one doesn't touch existing items.")), window.AndroidWidget ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", lineHeight: 1.5, border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("strong", null, "Backup files"), " can't be saved or opened inside the Android app. Use the desktop app or a browser; OneDrive already holds this phone's data.") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: head }, "Export"), /* @__PURE__ */ React.createElement("button", { onClick: onExport, style: { ...card("var(--accent-soft)", "var(--accent)", "var(--accent)"), marginBottom: 16 } }, "💾 Save backup file", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 2 } }, "Downloads gtd-backup-….json (uses the share sheet on phones)")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 } }, "Import from a backup file"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("merge"), style: card("var(--ok-soft)", "var(--ok)", "var(--ok)") }, "➕ Merge — keep both", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--ok)", marginTop: 2 } }, "Adds the file's items to this device (same items aren't duplicated)")), /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("replace"), style: card("var(--red-soft)", "var(--red)", "var(--red)") }, "♻️ Replace — overwrite this device", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--red)", marginTop: 2 } }, "Discards what's here and loads the file exactly")))), /* @__PURE__ */ React.createElement(UpdateCheck, null), /* @__PURE__ */ React.createElement("button", { onClick: onClose, className: "btn btn-ghost btn-sm", style: { marginTop: 14, width: "100%" } }, "Close")));
 }
 function UpdateCheck() {
   const [msg, setMsg] = useState("");
@@ -3124,9 +3040,9 @@ function UpdateCheck() {
       setMsg("Couldn't check. Are you offline?");
     }
   };
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 16, fontSize: 11, color: "#64748b" } }, /* @__PURE__ */ React.createElement("span", null, "Cadence ", APP_VERSION), /* @__PURE__ */ React.createElement("button", { onClick: check, disabled: msg === "Checking…", className: "btn btn-ghost btn-sm" }, "Check for updates"), /* @__PURE__ */ React.createElement("span", { role: "status" }, msg));
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 16, fontSize: 12, color: "var(--muted)" } }, /* @__PURE__ */ React.createElement("span", null, "Cadence ", APP_VERSION), /* @__PURE__ */ React.createElement("button", { onClick: check, disabled: msg === "Checking…", className: "btn btn-ghost btn-sm" }, "Check for updates"), /* @__PURE__ */ React.createElement("span", { role: "status" }, msg));
 }
-const Tag = ({ bg, c, children }) => /* @__PURE__ */ React.createElement("span", { className: "tag", style: { background: bg, color: c, fontSize: 11, padding: "2px 8px", borderRadius: 20, fontWeight: 500 } }, children);
+const Tag = ({ bg, c, children }) => /* @__PURE__ */ React.createElement("span", { className: "tag", style: { background: bg, color: c, fontSize: 12, padding: "2px 8px", borderRadius: 20, fontWeight: 500 } }, children);
 function EmptyState({ list, ctx }) {
   const m = {
     inbox: ["🎉", "Inbox Zero!", "Everything's captured and clarified. Mind like water."],
@@ -3138,6 +3054,6 @@ function EmptyState({ list, ctx }) {
     done: ["🎉", "Nothing completed yet.", "Mark items done and they'll appear here."]
   };
   const [icon, title, sub] = m[list] || ["✨", "Empty", ""];
-  return /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "52px 20px", color: "#94a3b8" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 38, marginBottom: 10 } }, icon), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600, color: "#475569" } }, title), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, marginTop: 4 } }, list === "next" && ctx !== "all" ? `No actions in ${ctx}.` : sub));
+  return /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "52px 20px", color: "var(--muted)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 38, marginBottom: 10 } }, icon), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600, color: "var(--muted)" } }, title), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, marginTop: 4 } }, list === "next" && ctx !== "all" ? `No actions in ${ctx}.` : sub));
 }
 ReactDOM.createRoot(document.getElementById("root")).render(/* @__PURE__ */ React.createElement(App, null));

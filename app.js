@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v52";
+const APP_VERSION = "v53";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 function App() {
@@ -758,7 +758,7 @@ function App() {
   const odReady = Drive.available();
   const odOn = odReady && Drive.enabled() && !!odAccount;
   const syncLabel = !odReady ? null : !odOn ? "☁ Connect OneDrive" : syncing ? "☁ Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "☁ Offline" : syncFailed ? "☁ Sync failed — open Settings" : lastSyncRef.current ? `☁ Synced ${relTime(lastSyncRef.current)}` : "☁ Connected";
-  return /* @__PURE__ */ React.createElement("div", { className: "app-shell", style: { fontFamily: "'Inter',system-ui,sans-serif", background: "#f1f5f9", color: "#1e293b" } }, /* @__PURE__ */ React.createElement("div", { className: "nav-backdrop" + (navOpen ? " show" : ""), onClick: () => setNavOpen(false) }), /* @__PURE__ */ React.createElement("aside", { className: "app-sidebar" + (navOpen ? " open" : "") }, /* @__PURE__ */ React.createElement("div", { style: { padding: "18px 16px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: "#f1f5f9", letterSpacing: "-.3px" } }, "Nhịp"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 2 } }, "David Allen methodology")), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 5 } }, "Quick Capture"), /* @__PURE__ */ React.createElement("div", { className: "sb-capture", style: { display: "flex", gap: 5 } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "app-shell", style: { fontFamily: "'Inter',system-ui,sans-serif", background: "#f1f5f9", color: "#1e293b" } }, /* @__PURE__ */ React.createElement("div", { className: "nav-backdrop" + (navOpen ? " show" : ""), onClick: () => setNavOpen(false) }), /* @__PURE__ */ React.createElement("aside", { className: "app-sidebar" + (navOpen ? " open" : "") }, /* @__PURE__ */ React.createElement("div", { style: { padding: "18px 16px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: "#f1f5f9", letterSpacing: "-.3px" } }, "Cadence"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 2 } }, "David Allen methodology")), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 5 } }, "Quick Capture"), /* @__PURE__ */ React.createElement("div", { className: "sb-capture", style: { display: "flex", gap: 5 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       ref: captureRef,
@@ -816,7 +816,7 @@ function App() {
       style: { display: "block", width: "100%", marginTop: 5, padding: "0 2px", background: "none", border: "none", color: odOn ? "#475569" : "#6366f1", cursor: "pointer", fontSize: 10, textAlign: "left" }
     },
     syncLabel
-  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 16px", borderTop: "1px solid rgba(255,255,255,.04)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b" } }, "Capture → Clarify → Organize → Reflect → Engage"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", marginTop: 3 } }, "Nhịp ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main" }, /* @__PURE__ */ React.createElement("div", { className: "main-head", style: { padding: "14px 22px", background: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, /* @__PURE__ */ React.createElement(
+  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 16px", borderTop: "1px solid rgba(255,255,255,.04)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b" } }, "Capture → Clarify → Organize → Reflect → Engage"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", marginTop: 3 } }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main" }, /* @__PURE__ */ React.createElement("div", { className: "main-head", style: { padding: "14px 22px", background: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       className: "nav-toggle",
@@ -879,7 +879,7 @@ function App() {
       "aria-label": "Search " + META[active].label,
       style: { width: "100%", marginBottom: 10 }
     }
-  ), active === "today" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(WorkoutCard, { items, archive, onOpen: () => setActive("workout") }), /* @__PURE__ */ React.createElement(
+  ), active === "today" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PhoneCalendarCard, null), /* @__PURE__ */ React.createElement(WorkoutCard, { items, archive, onOpen: () => setActive("workout") }), /* @__PURE__ */ React.createElement(
     TodayView,
     {
       items,
@@ -1619,6 +1619,39 @@ function TodayView({ items, todayISO, pnameOf, reviewDue, daysSinceReview, onCom
     },
     "⚡ Pick from Next Actions"
   )) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Section, { label: "⚠️ Overdue", list: overdue, ov: true }), /* @__PURE__ */ React.createElement(Section, { label: "🎯 Focused today", list: focus, ov: false }), /* @__PURE__ */ React.createElement(Section, { label: "📅 Due today", list: due, ov: false }), /* @__PURE__ */ React.createElement(Section, { label: "🚀 Ready to start", list: started, ov: false })));
+}
+function PhoneCalendarCard() {
+  const can = typeof AndroidWidget !== "undefined" && AndroidWidget && AndroidWidget.calendar;
+  const read = () => {
+    try {
+      return can ? JSON.parse(AndroidWidget.calendar() || "null") : null;
+    } catch {
+      return null;
+    }
+  };
+  const [events, setEvents] = useState(read);
+  useEffect(() => {
+    if (!can) return;
+    const again = () => {
+      if (!document.hidden) setEvents(read());
+    };
+    const timer = setInterval(again, 6e4);
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("gtd:calendar", again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("gtd:calendar", again);
+    };
+  }, []);
+  if (!can) return null;
+  if (!events) return /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", style: { width: "100%", minHeight: 44, marginBottom: 14 }, onClick: () => AndroidWidget.askCalendar() }, "🗓 Show my calendar here");
+  const today = events.filter((e) => e.day === 0), list = (today.length ? today : events).slice(0, 5);
+  const time = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", { className: "slabel", style: { marginBottom: 4 } }, today.length || !list.length ? "Rest of today" : "Tomorrow"), !list.length && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--muted)" } }, "Nothing else on your calendar."), list.map((e, k) => {
+    const on = !e.allDay && e.begin <= Date.now();
+    return /* @__PURE__ */ React.createElement("div", { key: k, style: { display: "flex", gap: 10, padding: "5px 0", fontSize: 14, fontWeight: on ? 600 : 400 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 84, flexShrink: 0, color: on ? "var(--indigo)" : "var(--muted)", fontVariantNumeric: "tabular-nums" } }, e.allDay ? "All day" : time(e.begin) + "–" + time(e.end)), /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, e.title || "(No title)"));
+  }), (today.length ? today : events).length > 5 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 2 } }, "+", (today.length ? today : events).length - 5, " more"));
 }
 function DateClash({ start, due }) {
   return datesClash(start, due) ? /* @__PURE__ */ React.createElement("div", { role: "alert", style: { fontSize: 11, color: "#b91c1c", marginTop: 3 } }, "Due is before the start date.") : null;
@@ -3091,7 +3124,7 @@ function UpdateCheck() {
       setMsg("Couldn't check. Are you offline?");
     }
   };
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 16, fontSize: 11, color: "#64748b" } }, /* @__PURE__ */ React.createElement("span", null, "Nhịp ", APP_VERSION), /* @__PURE__ */ React.createElement("button", { onClick: check, disabled: msg === "Checking…", className: "btn btn-ghost btn-sm" }, "Check for updates"), /* @__PURE__ */ React.createElement("span", { role: "status" }, msg));
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 16, fontSize: 11, color: "#64748b" } }, /* @__PURE__ */ React.createElement("span", null, "Cadence ", APP_VERSION), /* @__PURE__ */ React.createElement("button", { onClick: check, disabled: msg === "Checking…", className: "btn btn-ghost btn-sm" }, "Check for updates"), /* @__PURE__ */ React.createElement("span", { role: "status" }, msg));
 }
 const Tag = ({ bg, c, children }) => /* @__PURE__ */ React.createElement("span", { className: "tag", style: { background: bg, color: c, fontSize: 11, padding: "2px 8px", borderRadius: 20, fontWeight: 500 } }, children);
 function EmptyState({ list, ctx }) {

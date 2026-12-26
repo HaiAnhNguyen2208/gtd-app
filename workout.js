@@ -82,6 +82,24 @@ const WorkoutDraft = {
   save(d) { try { d ? localStorage.setItem(WORKOUT_LS, JSON.stringify(d)) : localStorage.removeItem(WORKOUT_LS); } catch {} },
 };
 
+const workoutStart = (log, p, now) => ({ title:p.title, date:isoDate(now), ex:p.ex.map(n => workoutDraftEx(log, n)) });
+
+// The strip on top of Today: the week, the next session, and one tap to start or go on.
+function WorkoutCard({ items, archive, onOpen }) {
+  const h = React.createElement, now = new Date(), week = workoutWeek(items, now), open = WorkoutDraft.load();
+  const go = p => { if (p) WorkoutDraft.save(workoutStart(workoutLog(items, archive), p, now)); onOpen(); };
+  const planned = WORKOUT_PLANS.find(p => week.next === "Today: " + p.title);
+  const icon = { lift:"🏋️", run:"🏃", ball:"⚽", cardio:"🚴" };
+  const btn = (label, p, main) => h("button", { key:label, className:"btn btn-sm " + (main ? "btn-pri" : "btn-ghost"), style:{ minHeight:40 }, onClick:() => go(p) }, label);
+  return h("div", { style:{ background:"#fff", border:"1px solid var(--line)", borderRadius:10, padding:12, marginBottom:14 } },
+    h("button", { onClick:() => onOpen(), "aria-label":"Open the workout log", style:{ display:"flex", width:"100%", padding:0, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit" } },
+      week.days.map((d, k) => h("span", { key:k, style:{ flex:1, textAlign:"center", fontSize:11, lineHeight:1.6, fontWeight:k === week.today ? 700 : 400, color:k === week.today ? "var(--indigo)" : "var(--muted)" } },
+        "MTWTFSS"[k], h("br"), h("span", { style:{ fontSize:15 } }, icon[d] || "·")))),
+    h("div", { style:{ fontSize:14, fontWeight:600, margin:"8px 0" } }, open ? "In progress: " + open.title : week.next),
+    h("div", { style:{ display:"flex", gap:8, flexWrap:"wrap" } },
+      open ? btn("Continue", null, true) : [planned && btn("Start", planned, true), ...["Football", "Run"].map(t => btn(t, WORKOUT_PLANS.find(p => p.title === t)))]));
+}
+
 function WorkoutView({ items, archive, onFinish }) {
   const h = React.createElement;
   const [draft, setDraftState] = React.useState(() => WorkoutDraft.load());
@@ -91,7 +109,7 @@ function WorkoutView({ items, archive, onFinish }) {
   const setDraft = d => { WorkoutDraft.save(d); setDraftState(d); };
   const card = { background:"#fff", border:"1px solid var(--line)", borderRadius:10, padding:12, marginBottom:10 };
   const small = { fontSize:12, color:"var(--muted)" };
-  const start = (title, names) => setDraft({ title, date:isoDate(new Date()), ex:names.map(n => workoutDraftEx(log, n)) });
+  const start = (title, ex) => setDraft(workoutStart(log, { title, ex }, new Date()));
 
   if (!draft) {
     const dow = new Date().getDay();

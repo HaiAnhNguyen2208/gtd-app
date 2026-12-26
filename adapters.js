@@ -268,7 +268,7 @@ const Pomo = {
     try {
       // via the service worker: `new Notification()` throws on Android Chrome
       if (window.Notification && Notification.permission === "granted")
-        navigator.serviceWorker.ready.then(r => r.showNotification("GTD", { body, tag:"gtd-pomo", renotify:true, icon:"static/icons/icon-192.png" })).catch(()=>{});
+        navigator.serviceWorker.ready.then(r => r.showNotification("Nhịp", { body, tag:"gtd-pomo", renotify:true, icon:"static/icons/icon-192.png" })).catch(()=>{});
     } catch {}
   },
 };

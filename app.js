@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v51";
+const APP_VERSION = "v52";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 function App() {
@@ -758,7 +758,7 @@ function App() {
   const odReady = Drive.available();
   const odOn = odReady && Drive.enabled() && !!odAccount;
   const syncLabel = !odReady ? null : !odOn ? "☁ Connect OneDrive" : syncing ? "☁ Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "☁ Offline" : syncFailed ? "☁ Sync failed — open Settings" : lastSyncRef.current ? `☁ Synced ${relTime(lastSyncRef.current)}` : "☁ Connected";
-  return /* @__PURE__ */ React.createElement("div", { className: "app-shell", style: { fontFamily: "'Inter',system-ui,sans-serif", background: "#f1f5f9", color: "#1e293b" } }, /* @__PURE__ */ React.createElement("div", { className: "nav-backdrop" + (navOpen ? " show" : ""), onClick: () => setNavOpen(false) }), /* @__PURE__ */ React.createElement("aside", { className: "app-sidebar" + (navOpen ? " open" : "") }, /* @__PURE__ */ React.createElement("div", { style: { padding: "18px 16px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: "#f1f5f9", letterSpacing: "-.3px" } }, "GTD System"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 2 } }, "David Allen methodology")), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 5 } }, "Quick Capture"), /* @__PURE__ */ React.createElement("div", { className: "sb-capture", style: { display: "flex", gap: 5 } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "app-shell", style: { fontFamily: "'Inter',system-ui,sans-serif", background: "#f1f5f9", color: "#1e293b" } }, /* @__PURE__ */ React.createElement("div", { className: "nav-backdrop" + (navOpen ? " show" : ""), onClick: () => setNavOpen(false) }), /* @__PURE__ */ React.createElement("aside", { className: "app-sidebar" + (navOpen ? " open" : "") }, /* @__PURE__ */ React.createElement("div", { style: { padding: "18px 16px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: "#f1f5f9", letterSpacing: "-.3px" } }, "Nhịp"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#64748b", marginTop: 2 } }, "David Allen methodology")), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,.06)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 5 } }, "Quick Capture"), /* @__PURE__ */ React.createElement("div", { className: "sb-capture", style: { display: "flex", gap: 5 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       ref: captureRef,
@@ -816,7 +816,7 @@ function App() {
       style: { display: "block", width: "100%", marginTop: 5, padding: "0 2px", background: "none", border: "none", color: odOn ? "#475569" : "#6366f1", cursor: "pointer", fontSize: 10, textAlign: "left" }
     },
     syncLabel
-  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 16px", borderTop: "1px solid rgba(255,255,255,.04)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b" } }, "Capture → Clarify → Organize → Reflect → Engage"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", marginTop: 3 } }, "GTD ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main" }, /* @__PURE__ */ React.createElement("div", { className: "main-head", style: { padding: "14px 22px", background: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, /* @__PURE__ */ React.createElement(
+  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 16px", borderTop: "1px solid rgba(255,255,255,.04)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b" } }, "Capture → Clarify → Organize → Reflect → Engage"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#64748b", marginTop: 3 } }, "Nhịp ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main" }, /* @__PURE__ */ React.createElement("div", { className: "main-head", style: { padding: "14px 22px", background: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, /* @__PURE__ */ React.createElement(
     "button",
     {
       className: "nav-toggle",
@@ -879,7 +879,7 @@ function App() {
       "aria-label": "Search " + META[active].label,
       style: { width: "100%", marginBottom: 10 }
     }
-  ), active === "today" ? /* @__PURE__ */ React.createElement(
+  ), active === "today" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(WorkoutCard, { items, archive, onOpen: () => setActive("workout") }), /* @__PURE__ */ React.createElement(
     TodayView,
     {
       items,
@@ -897,7 +897,7 @@ function App() {
         setNavOpen(false);
       }
     }
-  ) : active === "calendar" ? /* @__PURE__ */ React.createElement(
+  )) : active === "calendar" ? /* @__PURE__ */ React.createElement(
     CalendarView,
     {
       items,
@@ -3091,7 +3091,7 @@ function UpdateCheck() {
       setMsg("Couldn't check. Are you offline?");
     }
   };
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 16, fontSize: 11, color: "#64748b" } }, /* @__PURE__ */ React.createElement("span", null, "GTD ", APP_VERSION), /* @__PURE__ */ React.createElement("button", { onClick: check, disabled: msg === "Checking…", className: "btn btn-ghost btn-sm" }, "Check for updates"), /* @__PURE__ */ React.createElement("span", { role: "status" }, msg));
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 16, fontSize: 11, color: "#64748b" } }, /* @__PURE__ */ React.createElement("span", null, "Nhịp ", APP_VERSION), /* @__PURE__ */ React.createElement("button", { onClick: check, disabled: msg === "Checking…", className: "btn btn-ghost btn-sm" }, "Check for updates"), /* @__PURE__ */ React.createElement("span", { role: "status" }, msg));
 }
 const Tag = ({ bg, c, children }) => /* @__PURE__ */ React.createElement("span", { className: "tag", style: { background: bg, color: c, fontSize: 11, padding: "2px 8px", borderRadius: 20, fontWeight: 500 } }, children);
 function EmptyState({ list, ctx }) {

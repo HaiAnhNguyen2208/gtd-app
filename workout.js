@@ -93,6 +93,13 @@ const workoutAlarms = (draft, now) => draft && draft.rest && draft.rest.endsAt >
 // The home-screen widget's strip: this week, Monday first, and the next planned session.
 const workoutKind = i => i.workout.ex.some(e => /^run$/i.test(e.n.trim())) ? "run"
   : i.workout.ex.every(e => /^football$/i.test(e.n.trim())) ? "ball" : i.workout.ex.every(e => e.sets.every(s => s.min != null)) ? "cardio" : "lift";
+const WORKOUT_KINDS = { lift:["workout","lifting"], run:["run","running"], ball:["ball","football"], cardio:["cardio","cardio"] };   // icon, word
+// { "2026-12-22":["ball"] }: what was trained on each day, for the month calendar.
+const workoutDays = log => {
+  const out = {};
+  log.forEach(i => { const d = isoDate(i.doneAt), k = workoutKind(i); if (!(out[d] = out[d] || []).includes(k)) out[d].push(k); });
+  return out;
+};
 const workoutWeek = (state, now) => {
   const dayOf = k => new Date(now.getFullYear(), now.getMonth(), now.getDate() + k);
   const monday = -((now.getDay() + 6) % 7), days = Array.from({ length:7 }, (_, k) => isoDate(dayOf(monday + k)));
@@ -170,7 +177,7 @@ function WeekCard({ items, archive, onOpen }) {
   return h("section", null, h("h2", null, "This week"),
     h("div", { className:"panel", style:{ padding:14 } },
       h("div", { className:"week" }, week.days.map((d, k) => h("div", { key:k, className:(k === week.today ? "now " : "") + (d ? "did" : "") },
-        h("span", null, ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][k]), h("i"), h("small", null, word[d] || "")))),
+        h("span", null, ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][k]), d ? h("i", { className:"kind" }, h(Ico, { n:WORKOUT_KINDS[d][0], s:20 })) : h("i"), h("small", null, word[d] || "")))),
       week.next && !week.next.startsWith("Today") && h("div", { className:"meta", style:{ marginTop:10 } }, week.next),
       !draft && h("div", { style:{ display:"flex", gap:8, marginTop:12 } }, ["Football", "Run"].map(t =>
         h("button", { key:t, className:"btn btn-ghost", onClick:() => log(t) }, "Log " + t.toLowerCase())))));
@@ -214,10 +221,38 @@ function RestBar({ onOpen, awake }) {
       h("button", { className:"btn", onClick:() => WorkoutDraft.save({ ...WorkoutDraft.load(), rest:null }) }, over ? "Close" : "Skip")));
 }
 
+// One month of training, an icon for each kind of session. A tap on a day shows its sessions below.
+function TrainingCalendar({ log, day, onDay }) {
+  const h = React.createElement, now = new Date(), today = isoDate(now);
+  const [back, setBack] = React.useState(0);   // months before this one
+  const first = new Date(now.getFullYear(), now.getMonth() - back, 1), y = first.getFullYear(), m = first.getMonth();
+  const days = React.useMemo(() => workoutDays(log), [log]);
+  const month = log.filter(i => isoDate(i.doneAt).startsWith(isoDate(first).slice(0, 7)));
+  const totals = Object.keys(WORKOUT_KINDS).map(k => [k, month.filter(i => workoutKind(i) === k).length]).filter(([, n]) => n);
+  const go = n => { setBack(back + n); onDay(""); };
+  const cells = [...Array((first.getDay() + 6) % 7).fill(0), ...Array.from({ length:new Date(y, m + 1, 0).getDate() }, (_, d) => d + 1)];
+  return h("div", { className:"panel tcal" },
+    h("div", { className:"tcal-h" },
+      h("button", { className:"ibtn", "aria-label":"Previous month", onClick:() => go(1) }, "‹"),
+      h("strong", null, first.toLocaleDateString("en-US", { month:"long", year:"numeric" })),
+      h("button", { className:"ibtn", "aria-label":"Next month", disabled:!back, onClick:() => go(-1) }, "›")),
+    h("div", { className:"tcal-g" },
+      ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(w => h("small", { key:w }, w)),
+      cells.map((d, k) => {
+        if (!d) return h("span", { key:"e" + k });
+        const iso = isoDate(new Date(y, m, d)), did = days[iso] || [];
+        return h("button", { key:iso, disabled:!did.length, "aria-pressed":iso === day, className:(iso === today ? "now " : "") + (iso === day ? "on" : ""),
+          "aria-label":`${d} ${first.toLocaleDateString("en-US", { month:"long" })}` + (did.length ? ": " + did.map(x => WORKOUT_KINDS[x][1]).join(" and ") : ""), onClick:() => onDay(iso === day ? "" : iso) },
+          h("span", null, d), h("i", null, did.slice(0, 2).map(x => h(Ico, { key:x, n:WORKOUT_KINDS[x][0], s:did.length > 1 ? 17 : 22 }))));
+      })),
+    h("div", { className:"tcal-t meta" }, totals.length ? totals.map(([k, n]) => h("span", { key:k }, h(Ico, { n:WORKOUT_KINDS[k][0], s:18 }), `${n} ${WORKOUT_KINDS[k][1]}`)) : "No training logged this month."));
+}
+
 function WorkoutView({ items, archive, onFinish }) {
   const h = React.createElement, draft = useWorkoutDraft(), setDraft = d => WorkoutDraft.save(d);
   const [name, setName] = React.useState("");
   const [shown, setShown] = React.useState(15);
+  const [day, setDay] = React.useState("");   // picked in the calendar
   const old = React.useRef(null);   // a weight before it was edited
   const log = React.useMemo(() => workoutLog(items, archive), [items.done, archive]);
   React.useEffect(() => { const d = WorkoutDraft.load(), n = d && workoutRefill(d, log); if (n !== d) setDraft(n); }, [log]);
@@ -226,6 +261,7 @@ function WorkoutView({ items, archive, onFinish }) {
   if (!draft) {
     const dow = new Date().getDay();
     const plans = [...WORKOUT_PLANS].sort((a, b) => (b.day === dow) - (a.day === dow));
+    const list = day ? log.filter(i => isoDate(i.doneAt) === day) : log;
     return h("div", null,
       h("h2", null, "Start"),
       h("div", { className:"panel" },
@@ -234,13 +270,16 @@ function WorkoutView({ items, archive, onFinish }) {
           h("button", { onClick:() => start(p.title, p.ex), "aria-label":"Start " + p.title, className:"btn " + (p.day === dow ? "btn-pri" : "btn-ghost") }, "Start"))),
         h("div", { className:"row plan" }, h("div", { className:"row-main" }, h("span", { className:"item-title" }, "Something else")),
           h("button", { onClick:() => start("Workout", []), "aria-label":"Start an empty session", className:"btn btn-ghost" }, "Start"))),
-      h("h2", null, "History"),
+      h("h2", null, "Training calendar"),
+      h(TrainingCalendar, { log, day, onDay:setDay }),
+      h("div", { style:{ display:"flex", alignItems:"baseline", justifyContent:"space-between" } }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),
+        day && h("button", { className:"btn btn-ghost", onClick:() => setDay("") }, "Show all")),
       log.length === 0 ? h("div", { className:"meta" }, "No workouts yet.") : h("div", { className:"panel" },
-        log.slice(0, shown).map(i => h("div", { key:i.id, className:"row hist" },
-          h("div", { className:"hist-h" }, h("span", { className:"item-title" }, i.title.replace(/^🏋️\s*/, "")), h("span", { className:"meta" }, fmtDate(i.doneAt))),
+        list.slice(0, shown).map(i => h("div", { key:i.id, className:"row hist" },
+          h("div", { className:"hist-h" }, h("span", { className:"item-title", style:{ display:"flex", alignItems:"center", gap:8 } }, h(Ico, { n:WORKOUT_KINDS[workoutKind(i)][0], s:18 }), i.title.replace(/^🏋️\s*/, "")), h("span", { className:"meta" }, fmtDate(i.doneAt))),
           i.workout.ex.map((e, k) => h("div", { key:k, className:"meta" },
             e.n === i.title.replace(/^🏋️\s*/, "") ? null : h("span", { style:{ color:"var(--ink)" } }, e.n + "  "), e.sets.map(workoutSetText).join(", ")))))),
-      log.length > shown && h("button", { className:"btn btn-ghost", style:{ marginTop:10 }, onClick:() => setShown(shown + 30) }, "Show more"));
+      list.length > shown && h("button", { className:"btn btn-ghost", style:{ marginTop:10 }, onClick:() => setShown(shown + 30) }, "Show more"));
   }
 
   const setEx = (k, e) => setDraft({ ...draft, ex:draft.ex.map((x, j) => j === k ? e : x) });

@@ -97,6 +97,21 @@
     .week i{ display:block; width:10px; height:10px; margin:7px auto 4px; border-radius:50%; border:1.5px solid var(--control); }
     .week .did i{ background:var(--accent); border-color:var(--accent); }
     .week .now span{ color:var(--now); font-weight:700; }
+    .week .did i.kind{ width:auto; height:20px; margin:2px 0 -1px; border:none; border-radius:0; background:none; color:var(--accent); }
+    .tcal{ padding:10px 10px 14px; }
+    .tcal-h{ display:flex; align-items:center; justify-content:space-between; font-size:16px; }
+    .tcal-h .ibtn{ width:44px; height:44px; font-size:24px; }
+    .tcal-h .ibtn:disabled{ opacity:.3; cursor:default; }
+    .tcal-g{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; text-align:center; }
+    .tcal-g small{ font-size:12px; color:var(--muted); padding:4px 0; }
+    .tcal-g button{ min-height:52px; padding:4px 0; display:flex; flex-direction:column; align-items:center; gap:3px; background:none; border:1px solid transparent; border-radius:8px; font-family:inherit; color:var(--muted); cursor:pointer; }
+    .tcal-g button:disabled{ cursor:default; }
+    .tcal-g button span{ font-size:12px; line-height:16px; font-variant-numeric:tabular-nums; }
+    .tcal-g button.now span{ color:var(--now); font-weight:700; }
+    .tcal-g button.on{ background:var(--accent-soft); border-color:var(--accent); }
+    .tcal-g i{ display:flex; justify-content:center; align-items:center; height:22px; color:var(--accent); }
+    .tcal-t{ display:flex; flex-wrap:wrap; gap:4px 16px; padding:10px 6px 0; }
+    .tcal-t span{ display:inline-flex; align-items:center; gap:6px; }
     .week small{ display:block; min-height:16px; font-size:12px; color:var(--ink); }
     .review-line{ display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:0 14px; font-size:14px; text-align:left; cursor:pointer; }
     .review-line span:nth-of-type(1){ flex:1; }

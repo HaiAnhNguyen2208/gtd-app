@@ -3,12 +3,13 @@
  * App shell (HTML, scripts, CDN React + icons) is precached on install and
  * served cache-first. */
 
-const CACHE = "gtd-v49";
+const CACHE = "gtd-v50";
 
 const SHELL = [
   "./",
   "core.js",
   "adapters.js",
+  "workout.js",
   "app.js",
   "manifest.webmanifest",
   "static/icons/icon.svg",

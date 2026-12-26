@@ -12,7 +12,7 @@ const LISTS    = ["inbox","next","projects","waiting","someday","reference","don
 // Inbox → the organize lists → Calendar/Weekly Review (reflect) → Done. Today leads
 // as the daily home. `today`/`calendar`/`review` are cross-list views, not stored
 // lists, so they stay out of LISTS to keep data/count logic untouched.
-const NAV      = ["today","inbox","next","waiting","projects","someday","reference","calendar","review","chat","done"];
+const NAV      = ["today","inbox","next","waiting","projects","someday","reference","calendar","review","workout","chat","done"];
 // Lists whose items can carry a dueDate and so appear on the Calendar.
 const DATED    = ["next","waiting","projects","someday"];
 // Lists the Today view draws from — actionable work only. Projects are outcomes
@@ -29,6 +29,7 @@ const META = {
   waiting:   { icon:"⏳", label:"Waiting For",    hint:"Delegated to or expected from others" },
   someday:   { icon:"🌟", label:"Someday/Maybe",  hint:"Ideas to revisit when the time is right" },
   reference: { icon:"📁", label:"Reference",      hint:"Non-actionable — keep for future lookup" },
+  workout:   { icon:"🏋️", label:"Workout",        hint:"Log a session — it starts from your last numbers" },
   chat:      { icon:"✨", label:"Agent",          hint:"Ask, or tell it what to do — you approve every change" },
   done:      { icon:"✅", label:"Done",           hint:"Completed items" },
 };

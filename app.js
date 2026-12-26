@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v49";
+const APP_VERSION = "v50";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 function App() {
@@ -835,7 +835,7 @@ function App() {
       className: "btn btn-ghost btn-sm"
     },
     "🍅"
-  ), window.GTDDesktop && /* @__PURE__ */ React.createElement("button", { onClick: window.GTDDesktop.float, title: "Shrink to a floating, always-on-top window", className: "btn btn-ghost btn-sm" }, "⤢ Float"), syncFailed && odOn && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowData(true), title: "The last sync with OneDrive failed. Open Settings to sign in again.", className: "btn btn-ghost btn-sm", style: { color: "#b91c1c", borderColor: "#fca5a5" } }, "☁ !"), active !== "done" && active !== "chat" && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowForm((s) => !s), className: "btn btn-pri btn-sm" }, showForm ? "Close" : formList === active ? "+ Add" : "+ Capture"))), renderPomoBar(false), active === "next" && /* @__PURE__ */ React.createElement("div", { className: "filter-bar", style: { padding: "8px 22px", background: "#fff", borderBottom: "1px solid var(--line)", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", flexShrink: 0 } }, ["all", ...ctxs].map((c) => /* @__PURE__ */ React.createElement("button", { key: c, onClick: () => setCtx(c), className: "chip" + (ctx === c ? " on" : "") }, c === "all" ? "All" : c)), /* @__PURE__ */ React.createElement("span", { style: { width: 1, height: 18, background: "var(--line)", margin: "0 3px" } }), /* @__PURE__ */ React.createElement(
+  ), window.GTDDesktop && /* @__PURE__ */ React.createElement("button", { onClick: window.GTDDesktop.float, title: "Shrink to a floating, always-on-top window", className: "btn btn-ghost btn-sm" }, "⤢ Float"), syncFailed && odOn && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowData(true), title: "The last sync with OneDrive failed. Open Settings to sign in again.", className: "btn btn-ghost btn-sm", style: { color: "#b91c1c", borderColor: "#fca5a5" } }, "☁ !"), active !== "done" && active !== "chat" && active !== "workout" && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowForm((s) => !s), className: "btn btn-pri btn-sm" }, showForm ? "Close" : formList === active ? "+ Add" : "+ Capture"))), renderPomoBar(false), active === "next" && /* @__PURE__ */ React.createElement("div", { className: "filter-bar", style: { padding: "8px 22px", background: "#fff", borderBottom: "1px solid var(--line)", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", flexShrink: 0 } }, ["all", ...ctxs].map((c) => /* @__PURE__ */ React.createElement("button", { key: c, onClick: () => setCtx(c), className: "chip" + (ctx === c ? " on" : "") }, c === "all" ? "All" : c)), /* @__PURE__ */ React.createElement("span", { style: { width: 1, height: 18, background: "var(--line)", margin: "0 3px" } }), /* @__PURE__ */ React.createElement(
     "select",
     {
       value: enerF,
@@ -857,7 +857,7 @@ function App() {
     },
     /* @__PURE__ */ React.createElement("option", { value: "all" }, "⏱ Any time"),
     TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "⏱ ", t))
-  )), showForm && active !== "done" && active !== "chat" && /* @__PURE__ */ React.createElement("div", { className: "add-form", style: { padding: "12px 22px", background: "var(--bg-form)", borderBottom: "1px solid var(--line)", flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
+  )), showForm && active !== "done" && active !== "chat" && active !== "workout" && /* @__PURE__ */ React.createElement("div", { className: "add-form", style: { padding: "12px 22px", background: "var(--bg-form)", borderBottom: "1px solid var(--line)", flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       autoFocus: true,
@@ -910,7 +910,10 @@ function App() {
         setNavOpen(false);
       }
     }
-  ) : active === "chat" ? renderChat(false) : active === "review" ? renderReview((list) => {
+  ) : active === "workout" ? /* @__PURE__ */ React.createElement(WorkoutView, { items, archive, onFinish: (it) => {
+    const cur = itemsRef.current;
+    upd({ ...cur, done: [it, ...cur.done || []] });
+  } }) : active === "chat" ? renderChat(false) : active === "review" ? renderReview((list) => {
     setActive(list);
     setCtx("all");
     setNavOpen(false);
@@ -1735,7 +1738,7 @@ function FloatToday({ items, todayISO, pnameOf, canUndo, onUndo, onOpen, onCompl
   const card = tab === "inbox" && rows.length ? rows[rows.length - 1] : null;
   const listed = card ? rows.slice(0, -1) : rows;
   const waitingInbox = (tab === "today" || tab === "next") && (items.inbox || []).length;
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", height: "100vh", fontFamily: "'Inter',system-ui,sans-serif" } }, /* @__PURE__ */ React.createElement("nav", { style: { display: "flex", alignItems: "center", padding: "3px 4px", background: "#1e293b", flexShrink: 0 } }, NAV.filter((v) => v !== "chat" || Ai.enabled()).map((v) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", height: "100vh", fontFamily: "'Inter',system-ui,sans-serif" } }, /* @__PURE__ */ React.createElement("nav", { style: { display: "flex", alignItems: "center", padding: "3px 4px", background: "#1e293b", flexShrink: 0 } }, NAV.filter((v) => v !== "workout" && (v !== "chat" || Ai.enabled())).map((v) => /* @__PURE__ */ React.createElement(
     "button",
     {
       key: v,

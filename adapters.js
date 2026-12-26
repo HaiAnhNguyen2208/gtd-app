@@ -180,7 +180,7 @@ const WidgetBridge = {
   snapshot(state, todayISO, pnameOf) {
     const rows = todayRows(state, todayISO);
     return {
-      v: 2, at: Date.now(),
+      v: 3, at: Date.now(), workout: workoutWeek(state, new Date()),
       counts: { inbox:   (state.inbox||[]).length,
                 next:    (state.next||[]).length,
                 waiting: (state.waiting||[]).length,

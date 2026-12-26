@@ -10,6 +10,7 @@ const WORKOUT_PLANS = [
   { title:"Heavy: pull + push", day:6, ex:["Push-up","Pull-up","Dumbbell One Arm Bent-over Row","Incline Bench Press"] },
   { title:"Light: upper body + legs", day:0, ex:["Sumo Squat","Romanian Deadlift","Lateral Raise","Chest Supported Dumbbell Row"] },
   { title:"Football", ex:["Football"] },
+  { title:"Run", ex:["Run"] },
 ];
 const WORKOUT_SETS = 3;
 const WORKOUT_LS = "gtd_workout_draft_v1";   // unfinished session, this device only
@@ -33,8 +34,10 @@ const workoutNote = ex => ex.map(e => `${e.n}: ${e.sets.map(workoutSetText).join
 // Start from what was lifted last time. Its last sets are used, since a warm-up comes first.
 const workoutDraftEx = (log, name) => {
   const last = workoutLast(log, name);
-  const timed = last ? last.sets[0].min != null : /^football$/i.test(name.trim());
-  let sets = last ? last.sets.slice(timed ? -1 : -WORKOUT_SETS) : [timed ? { min:90 } : { w:0, r:10 }];
+  const run = /^run$/i.test(name.trim());
+  const timed = last ? last.sets[0].min != null : run || /^football$/i.test(name.trim());
+  let sets = last ? last.sets.slice(timed ? -1 : -WORKOUT_SETS) : [run ? { min:30 } : timed ? { min:90 } : { w:0, r:10 }];
+  if (run) sets = sets.map(s => ({ km:"", ...s }));
   while (!timed && sets.length < WORKOUT_SETS) sets = [...sets, sets[sets.length-1]];
   return { n:name.trim(), sets:sets.map(s => ({ ...s, ok:false })) };
 };
@@ -48,6 +51,30 @@ const workoutItem = (draft, now) => {
   const at = draft.date === isoDate(now) ? now : new Date(draft.date + "T12:00");
   return { ...mk("🏋️ " + draft.title), context:"", created:at.toISOString(), doneAt:at.toISOString(),
            note:workoutNote(ex), workout:{ ex } };
+};
+
+// The home-screen widget's strip: this week, Monday first, and the next planned session.
+const workoutKind = i => i.workout.ex.some(e => /^run$/i.test(e.n.trim())) ? "run"
+  : i.workout.ex.every(e => /^football$/i.test(e.n.trim())) ? "ball" : i.workout.ex.every(e => e.sets.every(s => s.min != null)) ? "cardio" : "lift";
+const workoutWeek = (state, now) => {
+  const dayOf = k => new Date(now.getFullYear(), now.getMonth(), now.getDate() + k);
+  const monday = -((now.getDay() + 6) % 7), days = Array.from({ length:7 }, (_, k) => isoDate(dayOf(monday + k)));
+  const out = { today:-monday, days:days.map(() => ""), lift:0, run:0, ball:0, cardio:0, km:0, next:"" };
+  const log = workoutLog(state, []), lifted = new Set();
+  log.forEach(i => {
+    const day = isoDate(i.doneAt), k = days.indexOf(day), kind = workoutKind(i);
+    if (kind === "lift") lifted.add(day);
+    if (k < 0) return;
+    out[kind]++;
+    if (!out.days[k] || kind === "lift") out.days[k] = kind;
+    if (kind === "run") i.workout.ex.forEach(e => e.sets.forEach(s => { out.km += s.km || 0; }));
+  });
+  out.km = Math.round(out.km * 10) / 10;
+  for (let k = 0; k < 8 && !out.next; k++) {
+    const d = dayOf(k), p = WORKOUT_PLANS.find(x => x.day === d.getDay());
+    if (p && !(k === 0 && lifted.has(isoDate(d)))) out.next = (k === 0 ? "Today" : k === 1 ? "Tomorrow" : ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]) + ": " + p.title;
+  }
+  return out;
 };
 
 const WorkoutDraft = {
@@ -110,7 +137,7 @@ function WorkoutView({ items, archive, onFinish }) {
           h("button", { onClick:() => setSet(k, j, { ok:!s.ok }), "aria-label":`${e.n} set ${j+1} done`, "aria-pressed":!!s.ok,
             style:{ width:44, height:44, flexShrink:0, borderRadius:10, cursor:"pointer", fontSize:18, fontWeight:700,
                     border:"1px solid " + (s.ok ? "#059669" : "var(--line)"), background:s.ok ? "#059669" : "#fff", color:s.ok ? "#fff" : "var(--muted)" } }, s.ok ? "✓" : j+1),
-          s.min != null ? num(k, j, "min", "min", s, e) : [h(React.Fragment, { key:"w" }, num(k, j, "w", WORKOUT_UNIT, s, e)), h(React.Fragment, { key:"r" }, num(k, j, "r", "reps", s, e))])),
+          s.min != null ? [h(React.Fragment, { key:"m" }, num(k, j, "min", "min", s, e)), s.km != null && h(React.Fragment, { key:"k" }, num(k, j, "km", "km", s, e))] : [h(React.Fragment, { key:"w" }, num(k, j, "w", WORKOUT_UNIT, s, e)), h(React.Fragment, { key:"r" }, num(k, j, "r", "reps", s, e))])),
         h("div", { style:{ display:"flex", gap:8, marginTop:6 } },
           h("button", { className:"btn btn-ghost btn-sm", onClick:() => setEx(k, { ...e, sets:[...e.sets, { ...(e.sets[e.sets.length-1] || { w:0, r:10 }), ok:false }] }) }, "+ Set"),
           e.sets.length > 1 && h("button", { className:"btn btn-ghost btn-sm", onClick:() => setEx(k, { ...e, sets:e.sets.slice(0, -1) }) }, "− Set")));

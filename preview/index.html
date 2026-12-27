@@ -169,6 +169,7 @@
     .frow > input[type=date].in, .frow > input[type=time].in{ flex:0 0 auto; }
     .frow > .in.whole{ flex:1; max-width:none; text-align:left; text-align-last:left; color:var(--ink); padding:8px 0; }
     .frow > .in:focus{ border-color:transparent; color:var(--ink); }
+    .frow > .in.whole:focus-visible{ outline:none !important; }   /* the caret says enough */
     .frow > .btn{ flex-shrink:0; }
     .sw{ appearance:none; -webkit-appearance:none; flex:0 0 auto; width:58px; height:30px; border-radius:15px; background:var(--fill-2); position:relative; cursor:pointer; transition:background .2s; }
     .sw::after{ content:""; position:absolute; top:3px; left:3px; width:34px; height:24px; border-radius:12px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.25); transition:transform .25s var(--ease); }
@@ -180,7 +181,7 @@
     .tag{ font-size:13px; font-weight:600; padding:2px 9px; border-radius:20px; background:var(--accent-soft); color:var(--accent); white-space:nowrap; }
     .tag.now{ background:var(--now-soft); color:var(--now); } .tag.red{ background:var(--red-soft); color:var(--red); } .tag.ok{ background:var(--ok-soft); color:var(--ok); }
     /* one group that opens and closes */
-    .fold{ margin-bottom:14px; }
+    .fold, .col > .fold{ margin-bottom:12px; }
     .fold-h{ display:flex; align-items:center; gap:10px; width:100%; min-height:56px; padding:8px 14px 8px 16px; background:none; border:none; cursor:pointer; text-align:left; font-size:16px; font-weight:600; }
     .fold-h > span:first-child{ flex:1; min-width:0; }
     .fold-h > .ico{ color:var(--control); transition:transform .25s var(--ease); }
@@ -362,7 +363,7 @@
     .sheet-b{ overflow-y:auto; overscroll-behavior:contain; padding:8px 18px calc(22px + env(safe-area-inset-bottom)); }
     .sheet.glass .panel{ background:var(--fill); }
     .quote{ text-align:center; font-size:20px; font-weight:600; line-height:1.35; padding:2px 10px 20px; overflow-wrap:anywhere; }
-    @keyframes fade{ from{ opacity:0; } }
+    @keyframes fade{ from{ background:transparent; } }
     @keyframes rise{ from{ transform:translateY(60px); opacity:0; } }
     @media (prefers-color-scheme:dark){ .sheet{ --bg:#1C1C1E; --surface:#2C2C2E; } }
 
@@ -387,7 +388,7 @@
 
     @media (max-width:760px), (max-height:460px) and (max-width:960px){
       .app-sidebar{ display:none; }
-      .phone-only{ display:flex !important; }
+      .phone-only{ display:flex !important; } .wide-only{ display:none !important; }
       .main-body{ --side:16px; }
       .main-head{ height:calc(72px + env(safe-area-inset-top)); }
       .titles h1{ font-size:32px; }
@@ -399,7 +400,7 @@
       .filter-bar > *{ flex-shrink:0; }
       .item-title{ font-size:17px; }
       /* a soft edge under the floating controls, so the last lines fade instead of colliding */
-      .dock::before{ content:""; position:absolute; z-index:-1; inset:-34px 0 0; background:linear-gradient(transparent,var(--bg) 82%); pointer-events:none !important; }
+      .dock::before{ content:""; position:absolute; z-index:-1; inset:-24px 0 0; opacity:.8; background:linear-gradient(transparent,var(--bg)); pointer-events:none !important; }
       .tabbar{ width:100%; max-width:560px; gap:10px; align-items:center; }
       .tabs{ flex:1; min-width:0; display:flex; height:64px; padding:4px; border-radius:32px; }
       .tabs button{ flex:1 1 0; min-width:0; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border:none; border-radius:28px; background:none; font-size:12px; font-weight:500; cursor:pointer; transition:background .2s; }

@@ -979,7 +979,7 @@ function App() {
                     NAV_TASKS.map(l => React.createElement("button", { key: l, className: active === l ? "on" : "", "aria-current": active === l ? "page" : undefined, onClick: () => go(l) },
                         META[l].label,
                         l === "inbox" && counts.inbox > 0 ? " " + counts.inbox : "")),
-                    React.createElement("button", { className: navMore.includes(active) ? "on" : "", "aria-expanded": navOpen, onClick: () => setNavOpen(true) }, navMore.includes(active) ? META[active].label : "More"))),
+                    React.createElement("button", { className: navMore.includes(active) ? "on" : "", "aria-expanded": navOpen, onClick: () => setNavOpen(true) }, "More"))),
                 active === "next" && (React.createElement("div", { className: "filter-bar" },
                     ["all", ...ctxs].map(c => (React.createElement("button", { key: c, onClick: () => setCtx(c), "aria-pressed": ctx === c, className: "chip" + (ctx === c ? " on" : "") }, c === "all" ? "All" : c))),
                     React.createElement("select", { value: enerF, onChange: e => setEnerF(e.target.value), title: "Filter by energy available", "aria-label": "Energy available", className: "chip" + (enerF !== "all" ? " on" : "") },
@@ -1233,7 +1233,7 @@ function ItemCard({ item, list, pname, onComplete, onDelete, onRestore, onMove, 
         const r = btnRef.current.getBoundingClientRect();
         const right = Math.max(8, window.innerWidth - r.right);
         const below = window.innerHeight - r.bottom;
-        if (below < 340)
+        if (below < 380)
             setMenuPos({ bottom: window.innerHeight - r.top + 4, right, transformOrigin: "100% 100%" });
         else
             setMenuPos({ top: r.bottom + 4, right, transformOrigin: "100% 0" });
@@ -1272,13 +1272,16 @@ function ItemCard({ item, list, pname, onComplete, onDelete, onRestore, onMove, 
             React.createElement(ItemTags, { item: item, ov: ov, wait: list === "waiting", pname: pname })),
         React.createElement("div", { className: "row-acts" },
             onRestore && React.createElement("button", { onClick: onRestore, className: "btn btn-ghost btn-sm" }, "Restore"),
-            onStartPomo && React.createElement("button", { onClick: onStartPomo, title: "Start a pomodoro", "aria-label": "Start a pomodoro", className: "ibtn" },
+            onStartPomo && React.createElement("button", { onClick: onStartPomo, title: "Start a pomodoro", "aria-label": "Start a pomodoro", className: "ibtn wide-only" },
                 React.createElement(Ico, { n: "timer" })),
             onToggleFocus && React.createElement(StarBtn, { on: focused, title: item.title, onClick: onToggleFocus }),
             React.createElement("div", { ref: moveRef },
                 React.createElement("button", { ref: btnRef, onClick: () => showMove ? setMenuPos(null) : openMenu(), className: "ibtn", title: "More", "aria-label": "More: " + item.title, "aria-expanded": showMove },
                     React.createElement(Ico, { n: "more" })),
                 showMove && ReactDOM.createPortal(React.createElement("div", { ref: menuRef, className: "menu glass", style: menuPos },
+                    onStartPomo && React.createElement("button", { onClick: pick(onStartPomo) },
+                        React.createElement(Ico, { n: "timer" }),
+                        "Start a pomodoro"),
                     onEdit && React.createElement("button", { onClick: pick(onEdit) },
                         React.createElement(Ico, { n: "edit" }),
                         "Edit"),

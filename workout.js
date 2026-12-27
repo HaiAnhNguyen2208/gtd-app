@@ -180,7 +180,7 @@ function TrainingCard({ items, archive, onOpen }) {
   if (!draft && !plan) return null;
   const n = draft && workoutCount(draft);
   const go = () => { if (!draft) WorkoutDraft.save(workoutStart(workoutLog(items, archive), plan, now)); onOpen(); };
-  return h("section", { className:"panel train" },
+  return h("section", { className:"panel train" }, h("span", { className:"ci now" }, h(Ico, { n:"workout", s:26 })),
     h("div", { style:{ flex:1, minWidth:0 } },
       h("div", { className:"train-t" }, (draft || plan).title),
       h("div", { className:"meta" }, draft ? `${n.ok} of ${n.all} sets done` : plan.ex.join(" · "))),
@@ -200,7 +200,7 @@ function WeekCard({ items, archive, onOpen }) {
         h("button", { key:t, className:"btn btn-ghost", onClick:() => log(t) }, "Log " + t.toLowerCase())))));
 }
 
-// The countdown between sets, at the bottom of every view. It owns its clock, so a running rest
+// The countdown between sets, in the dock at the bottom of every view. It owns its clock, so a running rest
 // re-renders this strip and not the app. Past zero it counts up until the next set is done.
 function RestBar({ onOpen, awake }) {
   const h = React.createElement, draft = useWorkoutDraft(), rest = draft && draft.rest;
@@ -226,16 +226,16 @@ function RestBar({ onOpen, awake }) {
   }, [on]);
   if (!rest || now - rest.endsAt > 1800000) return null;
   const over = now >= rest.endsAt, add = s => WorkoutDraft.save(workoutRestAdd(WorkoutDraft.load(), s, Date.now()));
-  return h("div", { className:"restbar" + (over ? " over" : ""), role:"timer", "aria-label":"Rest" },
+  return h("div", { className:"restbar bubble glass" + (over ? " over" : ""), role:"timer", "aria-label":"Rest" },
     h("button", { className:"rest-main", onClick:onOpen },
       h("b", null, over ? "+" + pomoClock(now - rest.endsAt) : pomoClock(rest.endsAt - now)),
       h("span", null, (over ? "Rest over. " : "Next: ") + workoutSetLabel(workoutNext(draft, rest))),
       // Android rings natively (its WebView has no Notification), so only a browser can be missing this
       window.Notification && Notification.permission === "denied" && h("small", { className:"meta" }, "Alerts are blocked. Allow notifications for this site.")),
     h("div", { className:"rest-acts" },
-      !over && h("button", { className:"btn", onClick:() => add(-15), "aria-label":"15 seconds less" }, "−15"),
-      h("button", { className:"btn", onClick:() => add(15), "aria-label":"15 seconds more" }, "+15"),
-      h("button", { className:"btn", onClick:() => WorkoutDraft.save({ ...WorkoutDraft.load(), rest:null }) }, over ? "Close" : "Skip")));
+      !over && h("button", { className:"btn btn-ghost", onClick:() => add(-15), "aria-label":"15 seconds less" }, "−15"),
+      h("button", { className:"btn btn-ghost", onClick:() => add(15), "aria-label":"15 seconds more" }, "+15"),
+      h("button", { className:"btn btn-ghost", onClick:() => WorkoutDraft.save({ ...WorkoutDraft.load(), rest:null }) }, over ? "Close" : "Skip")));
 }
 
 // One month of training, an icon for each kind of session. A tap on a day shows its sessions below.
@@ -250,9 +250,9 @@ function TrainingCalendar({ log, day, onDay }) {
   const cells = [...Array((first.getDay() + 6) % 7).fill(0), ...Array.from({ length:new Date(y, m + 1, 0).getDate() }, (_, d) => d + 1)];
   return h("div", { className:"panel tcal" },
     h("div", { className:"tcal-h" },
-      h("button", { className:"ibtn", "aria-label":"Previous month", onClick:() => go(1) }, "‹"),
+      h("button", { className:"ibtn", "aria-label":"Previous month", onClick:() => go(1) }, h(Ico, { n:"back" })),
       h("strong", null, first.toLocaleDateString("en-US", { month:"long", year:"numeric" })),
-      h("button", { className:"ibtn", "aria-label":"Next month", disabled:!back, onClick:() => go(-1) }, "›")),
+      h("button", { className:"ibtn", "aria-label":"Next month", disabled:!back, onClick:() => go(-1) }, h(Ico, { n:"chev" }))),
     h("div", { className:"tcal-g" },
       ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(w => h("small", { key:w }, w)),
       cells.map((d, k) => {
@@ -289,7 +289,7 @@ function PlanEditor({ plans, names, onSave, onCancel }) {
         h("select", { className:"in", value:p.day, "aria-label":`${p.title || "Plan"} day`, onChange:e => setP(k, { day:e.target.value }) }, WORKOUT_DAYS.map(([v, t]) => h("option", { key:v, value:v }, t)))),
       p.ex.map((e, j) => h("div", { key:j, className:"plan-e" },
         h("input", { className:"in", list:"plan-names", value:e.n, placeholder:"Exercise", "aria-label":`${p.title} exercise ${j + 1}`, onChange:ev => setE(k, j, { n:ev.target.value }) }),
-        !/^(run|football)$/i.test(e.n.trim()) && h("label", { className:"num" }, h("input", { className:"in", inputMode:"numeric", value:e.sets, "aria-label":`${e.n} sets`, onFocus:ev => ev.target.select(), onChange:ev => setE(k, j, { sets:ev.target.value }) }), "sets"),
+        !/^(run|football)$/i.test(e.n.trim()) && h("label", { className:"num" }, h("input", { className:"in", inputMode:"numeric", value:e.sets, "aria-label":`${e.n} sets`, onFocus:ev => ev.target.select(), onChange:ev => setE(k, j, { sets:ev.target.value }) }), h("span", { className:"wide-only" }, "sets")),
         h("button", { className:"ibtn", disabled:!j, "aria-label":`Move ${e.n} up`, onClick:() => up(k, j) }, h(Ico, { n:"up", s:16 })),
         h("button", { className:"ibtn", "aria-label":`Remove ${e.n}`, onClick:() => setP(k, { ex:p.ex.filter((_, a) => a !== j) }) }, h(Ico, { n:"x", s:18 })))),
       h("div", { style:{ display:"flex", gap:8, paddingTop:8 } },
@@ -298,7 +298,7 @@ function PlanEditor({ plans, names, onSave, onCancel }) {
     h("datalist", { id:"plan-names" }, names.map(n => h("option", { key:n, value:n }))),
     h("button", { className:"btn btn-ghost", onClick:() => setRows([...rows, { title:"", day:"", ex:[blank] }]) }, "Add plan"),
     h("div", { style:{ display:"flex", gap:8, marginTop:16 } },
-      h("button", { className:"btn btn-pri", style:{ flex:1, minHeight:50 }, onClick:() => onSave(workoutPlanSave(rows)) }, "Save plans"),
+      h("button", { className:"btn btn-pri", style:{ flex:1 }, onClick:() => onSave(workoutPlanSave(rows)) }, "Save plans"),
       h("button", { className:"btn btn-ghost", onClick:onCancel }, "Cancel")));
 }
 
@@ -320,7 +320,7 @@ function WorkoutView({ items, archive, onFinish, onPlans }) {
     const plans = [...workoutPlans(items)].sort((a, b) => (b.day === dow) - (a.day === dow));
     const list = day ? log.filter(i => isoDate(i.doneAt) === day) : log;
     return h("div", null,
-      h("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 } }, h("h2", null, "Start"),
+      h("div", { className:"headrow" }, h("h2", null, "Start"),
         h("button", { className:"btn btn-ghost", onClick:() => setEditing(true) }, "Edit plans")),
       h("div", { className:"panel" },
         plans.map((p, k) => h("div", { key:k, className:"row plan" },
@@ -331,7 +331,7 @@ function WorkoutView({ items, archive, onFinish, onPlans }) {
       h(FeedSection),
       h("h2", null, "Training calendar"),
       h(TrainingCalendar, { log, day, onDay:setDay }),
-      h("div", { style:{ display:"flex", alignItems:"baseline", justifyContent:"space-between" } }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),
+      h("div", { className:"headrow" }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),
         day && h("button", { className:"btn btn-ghost", onClick:() => setDay("") }, "Show all")),
       log.length === 0 ? h("div", { className:"meta" }, "No workouts yet.") : h("div", { className:"panel" },
         list.slice(0, shown).map(i => h(WorkoutRow, { key:i.id, item:i }))),

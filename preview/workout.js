@@ -289,7 +289,7 @@ function PlanEditor({ plans, names, onSave, onCancel }) {
         h("select", { className:"in", value:p.day, "aria-label":`${p.title || "Plan"} day`, onChange:e => setP(k, { day:e.target.value }) }, WORKOUT_DAYS.map(([v, t]) => h("option", { key:v, value:v }, t)))),
       p.ex.map((e, j) => h("div", { key:j, className:"plan-e" },
         h("input", { className:"in", list:"plan-names", value:e.n, placeholder:"Exercise", "aria-label":`${p.title} exercise ${j + 1}`, onChange:ev => setE(k, j, { n:ev.target.value }) }),
-        !/^(run|football)$/i.test(e.n.trim()) && h("label", { className:"num" }, h("input", { className:"in", inputMode:"numeric", value:e.sets, "aria-label":`${e.n} sets`, onFocus:ev => ev.target.select(), onChange:ev => setE(k, j, { sets:ev.target.value }) }), "sets"),
+        !/^(run|football)$/i.test(e.n.trim()) && h("label", { className:"num" }, h("input", { className:"in", inputMode:"numeric", value:e.sets, "aria-label":`${e.n} sets`, onFocus:ev => ev.target.select(), onChange:ev => setE(k, j, { sets:ev.target.value }) }), h("span", { className:"wide-only" }, "sets")),
         h("button", { className:"ibtn", disabled:!j, "aria-label":`Move ${e.n} up`, onClick:() => up(k, j) }, h(Ico, { n:"up", s:16 })),
         h("button", { className:"ibtn", "aria-label":`Remove ${e.n}`, onClick:() => setP(k, { ex:p.ex.filter((_, a) => a !== j) }) }, h(Ico, { n:"x", s:18 })))),
       h("div", { style:{ display:"flex", gap:8, paddingTop:8 } },

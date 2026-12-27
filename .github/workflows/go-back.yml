@@ -4,7 +4,7 @@ name: Go back
 on:
   workflow_dispatch:
     inputs:
-      version: { description: "Version to bring back, such as 62 (blank: the one before)", required: false, type: string }
+      version: { description: "Version to bring back, 45 or later (blank: the one before)", required: false, type: string }
 permissions:
   contents: write
   pages: write
@@ -16,12 +16,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
+        with: { ref: main, fetch-depth: 0 }
       - run: node .github/publish.js back "$VERSION"
         env: { VERSION: "${{ inputs.version }}" }
       - name: Push, and have Pages publish it
         run: |
           git push origin HEAD:main
-          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent || echo "::warning::Pages didn't take the request. The next step shows whether it published anyway."
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: node .github/publish.js live

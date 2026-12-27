@@ -3,6 +3,8 @@
 name: Release
 on:
   workflow_dispatch:
+    inputs:
+      undone: { description: "The change that was taken back is undone (only after Go back)", type: boolean, default: false }
 permissions:
   contents: read
 jobs:
@@ -24,8 +26,13 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm ci --ignore-scripts && npm ci --prefix desktop
-      - run: npm test
-      - run: npm run build && xvfb-run -a node tests/ui.js
+      # This log is public and the source isn't: say only that something failed. The source's own Test run says what.
+      - name: Test and build
+        run: |
+          quiet() { "$@" > /dev/null 2>&1 || { echo "::error::Failed: $*. See the Test run in the source repo. Nothing was published."; exit 1; }; }
+          quiet npm test
+          quiet npm run build
+          quiet xvfb-run -a node tests/ui.js
       - uses: actions/upload-artifact@v7
         with: { name: site, path: _site, include-hidden-files: true, if-no-files-found: error, retention-days: 1 }
   # On its own, so that nothing from the source runs where this repo can be written.
@@ -40,12 +47,12 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v8
         with: { name: site, path: "${{ runner.temp }}/site" }
-      - run: node .github/publish.js release "$RUNNER_TEMP/site" "$COMMIT"
-        env: { COMMIT: "${{ needs.build.outputs.commit }}" }
+      - run: node .github/publish.js release "$RUNNER_TEMP/site" "$COMMIT" "$UNDONE"
+        env: { COMMIT: "${{ needs.build.outputs.commit }}", UNDONE: "${{ inputs.undone }}" }
       - name: Push, and have Pages publish it
         run: |
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then exit 0; fi
           git push origin HEAD:main
-          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent || echo "::warning::Pages didn't take the request. The next step shows whether it published anyway."
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: node .github/publish.js live

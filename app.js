@@ -2,11 +2,13 @@
 const { useState, useEffect, useCallback } = React;
 // Stamped at deploy, together with CACHE in sw.js. Shown in the
 // sidebar footer so you can tell at a glance which build a device is running.
-const APP_VERSION = "v63";
+const APP_VERSION = "v64";
 // ── App ───────────────────────────────────────────────────────
 // Read once at load, before the first render: the parse strips the query string,
 // so calling it from a component (which React may render twice) would lose it.
 const LAUNCH = readLaunchIntent();
+// Read here, before App starts MSAL, which would take Google's answer in the address for its own.
+const GCAL_BACK = GCal.takeReturn();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 // How the views are grouped for getting around: the day first, then the task lists.
 // NAV in core.js keeps every id, for the float and for launch links.
@@ -105,7 +107,7 @@ const Tag = ({ tone, children }) => React.createElement("span", { className: "ta
 const Seg = ({ options, value, onChange, label }) => (React.createElement("div", { className: "seg fit", role: "group", "aria-label": label }, options.map(([v, t]) => React.createElement("button", { type: "button", key: v, className: value === v ? "on" : "", "aria-pressed": value === v, onClick: () => onChange(v) }, t))));
 function App() {
     const [items, setItems] = useState(null);
-    const [active, setActive] = useState(LAUNCH.view || "today"); // "chat" needs a key — see the guard below
+    const [active, setActive] = useState(LAUNCH.view || (GCAL_BACK.err ? "calendar" : GCAL_BACK.view) || "today"); // "chat" needs a key — see the guard below
     const [ctx, setCtx] = useState("all");
     const [capture, setCapture] = useState("");
     const [showForm, setShowForm] = useState(false);
@@ -165,6 +167,9 @@ function App() {
         window.addEventListener("gtd:feed", send);
         return () => { clearTimeout(id); window.removeEventListener("online", send); window.removeEventListener("gtd:feed", send); };
     }, [items && items.done]);
+    // Google Calendar: shown on Today, Next and Calendar, and dated items sent out to its Cadence calendar.
+    // `odAccount` and the last sync are asked for because an out-of-date copy would remove other devices' events there.
+    const google = useGoogle(items, !!odAccount && Drive.enabled() && !!lastSyncRef.current && !syncFailed);
     // a freshly deployed build took control (see the SW registration script) → prompt to reload
     useEffect(() => {
         const h = () => setUpdateReady(true);
@@ -840,7 +845,7 @@ function App() {
                 sort: aiOn ? () => agent.send(AGENT_SORT_INBOX) : null,
             }, renderView: (v, onGoto) => v === "chat" ? renderChat(true)
                 : v === "review" ? renderReview(onGoto)
-                    : v === "calendar" ? (React.createElement(CalendarView, { compact: true, items: items, pnameOf: i => (i && i.projectId && pm.get(i.projectId)) || null, onComplete: floatComplete, onEdit: (list, item) => { setEditCand({ list, item }); showMain(); }, onGoto: onGoto })) : null, onClose: showMain }));
+                    : v === "calendar" ? (React.createElement(CalendarView, { compact: true, google: google, items: items, pnameOf: i => (i && i.projectId && pm.get(i.projectId)) || null, onComplete: floatComplete, onEdit: (list, item) => { setEditCand({ list, item }); showMain(); }, onGoto: onGoto })) : null, onClose: showMain }));
     };
     // `?capture=1` — home-screen "quick capture" shortcut lands with the box focused
     const captureRef = React.useRef(null);
@@ -992,11 +997,12 @@ function App() {
                         TIMES.map(t => React.createElement("option", { key: t, value: t }, t))))),
                 React.createElement("div", { className: active === "chat" ? "fills" : active === "today" || active === "calendar" || active === "review" ? "" : "col" },
                     searchable && ((items[active] || []).length > 5 || q) && (React.createElement("input", { type: "search", className: "in find", value: q, onChange: e => setQ(e.target.value), placeholder: "Search " + META[active].label + "…", "aria-label": "Search " + META[active].label })),
-                    active === "today" ? (React.createElement(TodayView, { items: items, archive: archive, todayISO: todayISO, pnameOf: pnameOf, reviewDue: reviewDue, onComplete: (list, item) => setComplCand({ list, item }), onToggleFocus: toggleFocus, onStartPomo: canStartPomo ? startPomo : null, onEdit: (list, item) => setEditCand({ list, item }), onGoto: go })) : active === "calendar" ? (React.createElement(CalendarView, { items: items, pnameOf: pnameOf, onComplete: (list, item) => setComplCand({ list, item }), onEdit: (list, item) => setEditCand({ list, item }), onGoto: go })) : active === "workout" ? (React.createElement(WorkoutView, { items: items, archive: archive, onPlans: p => upd({ ...itemsRef.current, workoutPlans: p }), onFinish: it => { const cur = itemsRef.current; upd({ ...cur, done: [it, ...(cur.done || [])] }); } })) : active === "chat" ? (renderChat(false)) : active === "review" ? (renderReview(go)) : active === "projects" ? (shown.length === 0
+                    active === "today" ? (React.createElement(TodayView, { items: items, google: google, archive: archive, todayISO: todayISO, pnameOf: pnameOf, reviewDue: reviewDue, onComplete: (list, item) => setComplCand({ list, item }), onToggleFocus: toggleFocus, onStartPomo: canStartPomo ? startPomo : null, onEdit: (list, item) => setEditCand({ list, item }), onGoto: go })) : active === "calendar" ? (React.createElement(CalendarView, { items: items, google: google, pnameOf: pnameOf, onComplete: (list, item) => setComplCand({ list, item }), onEdit: (list, item) => setEditCand({ list, item }), onGoto: go })) : active === "workout" ? (React.createElement(WorkoutView, { items: items, archive: archive, onPlans: p => upd({ ...itemsRef.current, workoutPlans: p }), onFinish: it => { const cur = itemsRef.current; upd({ ...cur, done: [it, ...(cur.done || [])] }); } })) : active === "chat" ? (renderChat(false)) : active === "review" ? (renderReview(go)) : active === "projects" ? (shown.length === 0
                         ? React.createElement(EmptyState, { list: "projects" })
                         : shown.map(p => (React.createElement(ProjCard, { key: p.id, proj: p, actions: projActions[p.id] || [], waiting: projWaiting[p.id] || [], ctxs: ctxs, onDelete: () => del("projects", p.id), onEdit: () => setEditCand({ list: "projects", item: p }), onEditAction: (l, a) => setEditCand({ list: l, item: a }), onCompleteAction: (l, id) => setComplCand({ list: l, item: (items[l] || []).find(i => i.id === id) }), onDeleteAction: (l, id) => del(l, id), onStalledDecision: handleStalledDecision, onAiBreakdown: aiOn ? (pr => runAi("breakdown", pr)) : null })))) : active === "done" ? (React.createElement(DoneView, { items: shown, pnameOf: pnameOf, archiveCount: archive.length, onRestore: restore, del: del })) : active === "inbox" ? (!inboxNow
                         ? React.createElement(EmptyState, { list: "inbox" })
                         : React.createElement(InboxFocus, { item: inboxNow, total: shown.length, rest: shown.filter(i => i !== inboxNow), onProcess: () => setProcItem(inboxNow), onSkip: shown.length > 1 ? () => setInboxSkip(s => s + 1) : null, onPick: it => setInboxSkip(shown.length - 1 - shown.indexOf(it)), onEdit: () => setEditCand({ list: "inbox", item: inboxNow }), onSort: aiOn ? () => { agent.send(AGENT_SORT_INBOX); setActive("chat"); } : null })) : (liveShown.length === 0 && deferredShown.length === 0) ? (React.createElement(EmptyState, { list: active, ctx: ctx })) : (React.createElement("div", null,
+                        active === "next" && React.createElement(GoogleDay, { google: google, brief: true }),
                         liveShown.length > 0 && React.createElement("div", { className: "panel" }, liveShown.map(card)),
                         deferredShown.length > 0 && React.createElement(DeferredSection, { count: deferredShown.length }, deferredShown.map(card)))))),
             React.createElement("div", { className: "dock", ref: dockRef },
@@ -1063,7 +1069,7 @@ function App() {
                 account: odAccount, syncing,
                 lastSynced: lastSyncRef.current, failed: syncFailed,
                 onConnect: connectDrive, onDisconnect: disconnectDrive, onSyncNow: syncNow,
-            }, ai: {
+            }, google: google, view: active, ai: {
                 hasKey: aiOn, masked: Ai.masked(), model: aiModel, onModel: pickModel, online: aiOnline,
                 test: aiTest, onSave: saveAiKey, onClear: () => saveAiKey(""), onTest: testAiKey,
             }, onClose: () => setShowData(false) })),
@@ -1301,13 +1307,14 @@ function ItemCard({ item, list, pname, onComplete, onDelete, onRestore, onMove, 
 // "Focused today" = Next Actions you starred for today (ephemeral focusDate);
 // "Due today"/"Overdue" = the hard landscape (any dated list). Unfinished focus
 // simply isn't "today" tomorrow — it stays in Next Actions, no rollover guilt.
-function TodayView({ items, archive, todayISO, pnameOf, reviewDue, onComplete, onToggleFocus, onStartPomo, onGoto, onEdit }) {
+function TodayView({ items, google, archive, todayISO, pnameOf, reviewDue, onComplete, onToggleFocus, onStartPomo, onGoto, onEdit }) {
     const rows = todayRows(items, todayISO); // overdue > focus > due > started, deduped (core.js)
     const inbox = (items.inbox || []).length;
     return (React.createElement("div", { className: "home" },
         React.createElement("div", { className: "home-main" },
             React.createElement(TrainingCard, { items: items, archive: archive, onOpen: () => onGoto("workout") }),
-            React.createElement(PhoneCalendarCard, null),
+            React.createElement(PhoneCalendarCard, { items: items }),
+            React.createElement(GoogleDay, { google: google, onMore: () => onGoto("calendar") }),
             React.createElement("section", { "aria-label": "Tasks" },
                 React.createElement("h2", null, "Tasks"),
                 rows.length > 0 && (React.createElement("div", { className: "panel" }, rows.map(i => (React.createElement("div", { className: "row", key: i.id },
@@ -1338,7 +1345,7 @@ const StarBtn = ({ on, title, onClick }) => (React.createElement("button", { cla
     React.createElement(Ico, { n: "star", fill: on })));
 // The phone's own calendar on top of Today. Only the Android app can read it (PhoneCalendar.kt);
 // the events are shown, never stored, so they stay out of `items` and OneDrive.
-function PhoneCalendarCard() {
+function PhoneCalendarCard({ items }) {
     const can = typeof AndroidWidget !== "undefined" && AndroidWidget && AndroidWidget.calendar;
     const read = () => { try {
         return can ? JSON.parse(AndroidWidget.calendar() || "null") : null;
@@ -1363,7 +1370,11 @@ function PhoneCalendarCard() {
         return React.createElement("button", { className: "btn btn-ghost wide", onClick: () => AndroidWidget.askCalendar() },
             React.createElement(Ico, { n: "calendar" }),
             "Show my calendar here");
-    const today = events.filter(e => e.day === 0), all = today.length ? today : events, list = all.slice(0, 5);
+    // The phone also holds the Cadence calendar in Google, whose events are the tasks already on this page.
+    const mine = new Set(googleEvents(items, "").map(v => v.summary + (v.start.date || v.start.dateTime.slice(0, 10))));
+    const dayOf = e => { const d = new Date(); d.setDate(d.getDate() + e.day); return isoDate(d); };
+    const shown = events.filter(e => !mine.has(e.title + dayOf(e)));
+    const today = shown.filter(e => e.day === 0), all = today.length ? today : shown, list = all.slice(0, 5);
     const time = ms => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     return (React.createElement("section", null,
         React.createElement("h2", null, today.length || !list.length ? "Coming up" : "Tomorrow"),
@@ -1376,6 +1387,122 @@ function PhoneCalendarCard() {
                 "+",
                 all.length - 5,
                 " more"))));
+}
+// ── Google Calendar ───────────────────────────────────────────
+// One copy for the whole app: reads on request and every ten minutes while Google's access lasts, and sends dated
+// items out a few seconds after they change. Nothing read here enters `items`, a backup or the agent's context.
+function useGoogle(items, synced) {
+    const on = GCal.available() && !LAUNCH.headless;
+    const [copy, setCopy] = useState(() => on ? GCal.cached() : null);
+    const [err, setErr] = useState(GCAL_BACK.err);
+    const [busy, setBusy] = useState(false);
+    const [sent, setSent] = useState(0); // when the Cadence calendar was last brought up to date
+    const [pushes, setPushes] = useState(() => GCal.pushes());
+    const latest = React.useRef(items);
+    latest.current = items;
+    const read = useCallback(async (ask, view) => {
+        setBusy(true);
+        try {
+            setCopy(await GCal.refresh(ask, view));
+            setErr("");
+        }
+        catch (e) {
+            setErr(e.message);
+        }
+        setBusy(false);
+    }, []);
+    useEffect(() => {
+        if (!on)
+            return;
+        if (GCal.live())
+            read(false);
+        const id = setInterval(() => { if (GCal.live() && GCal.cached())
+            read(false); }, 600000);
+        return () => clearInterval(id);
+    }, []);
+    const lists = items ? DATED.map(l => items[l]) : [];
+    useEffect(() => {
+        if (!on || !items || !synced || !copy || !GCal.canWrite() || !pushes)
+            return;
+        const id = setTimeout(() => GCal.push(latest.current).then(() => setSent(Date.now()), e => setErr("Your tasks didn't reach Google: " + e.message)), 3000);
+        return () => clearTimeout(id);
+    }, [...lists, synced, pushes, copy && copy.at]);
+    return { on, copy, err, busy, sent, pushes, synced, live: on && GCal.live(), canWrite: on && GCal.canWrite(), refresh: view => read(true, view),
+        setPushes: v => { GCal.setPushes(v); setPushes(v); }, forget: () => { GCal.forget(); setCopy(null); setErr(""); setSent(0); } };
+}
+const clock24 = ms => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// How old the copy is, and the way to a newer one. After an hour Google wants a click before it answers.
+const GoogleFoot = ({ google: g, view }) => (React.createElement("div", { className: "note-line gfoot" },
+    React.createElement("span", { role: g.err ? "alert" : undefined, className: g.err ? "late" : undefined }, g.busy ? (window.GTDDesktop && !g.live ? "Waiting for Google in your browser…" : "Reading Google Calendar…") : g.err || "Google Calendar, read " + relTime(g.copy.at)),
+    !g.busy && React.createElement("button", { className: "link", onClick: () => g.refresh(view) }, "Refresh")));
+// The rest of today, busy and free, beside the actions to fill it with. `brief` is the one line above Next.
+function GoogleDay({ google: g, brief, onMore }) {
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(id); }, []);
+    if (!g.on || !g.copy)
+        return null;
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    if (now >= g.copy.to)
+        return React.createElement(GoogleFoot, { google: g, view: brief ? "next" : "today" });
+    const rows = calendarRows(g.copy.events, now, midnight.getTime()), head = rows[0];
+    const whole = (eventsByDay(g.copy.events.filter(v => v.allDay))[isoDate(now)] || []);
+    const line = !head ? "Nothing more today" : head.gap ? (head.e >= midnight.getTime() ? "Free for the rest of today" : `Free until ${clock24(head.e)} · ${fmtSpan(head.e - now)}`)
+        : head.s <= now ? `${head.title} until ${clock24(head.e)}` : `${head.title} at ${clock24(head.s)}`;
+    if (brief)
+        return (React.createElement("div", { className: "gbrief" },
+            React.createElement(Ico, { n: "calendar", s: 18 }),
+            React.createElement("span", { className: head && head.gap ? "free" : undefined }, line),
+            rows[1] && React.createElement("span", { className: "meta" },
+                "then ",
+                rows[1].gap ? "free " + fmtSpan(rows[1].e - rows[1].s) : rows[1].title)));
+    return (React.createElement("section", { "aria-label": "Google Calendar" },
+        React.createElement("h2", null, line),
+        (whole.length > 0 || rows.some(r => !r.gap)) && React.createElement("div", { className: "panel agenda" },
+            whole.map((v, k) => React.createElement("div", { key: "d" + k },
+                React.createElement("span", null, "All day"),
+                React.createElement("span", null, v.title))),
+            rows.slice(0, 6).map((r, k) => (React.createElement("div", { key: k, className: r.gap ? "free" : r.s <= now ? "on" : undefined },
+                React.createElement("span", null,
+                    clock24(r.s),
+                    "\u2013",
+                    clock24(r.e)),
+                React.createElement("span", null, r.gap ? "Free " + fmtSpan(r.e - r.s) : r.title)))),
+            rows.length > 6 && React.createElement("button", { className: "link", onClick: onMore },
+                "+",
+                rows.length - 6,
+                " more")),
+        React.createElement(GoogleFoot, { google: g, view: "today" })));
+}
+// Settings: connect, what goes which way, and off.
+function GoogleSettings({ google: g, view }) {
+    if (!GCal.configured() || window.AndroidWidget)
+        return null;
+    if (!g.on)
+        return React.createElement(React.Fragment, null,
+            React.createElement("h2", null, "Google Calendar"),
+            React.createElement("div", { className: "callout" }, "Update the Windows app to connect Google Calendar: pull the repo, then close Cadence and open it again."));
+    const out = !g.pushes ? "Off on this device"
+        : g.live && !g.canWrite ? "Google's page was left without this permission. Disconnect, then connect again to give it."
+            : !g.synced ? "Waits for OneDrive to sync first, so every device sends the same tasks"
+                : !g.live ? "Goes out the next time you refresh" : g.sent ? "Up to date" : "Sending…";
+    return (React.createElement(React.Fragment, null,
+        React.createElement("h2", null, "Google Calendar"),
+        React.createElement("div", { className: "panel form" }, !g.copy ? React.createElement(Choice, { icon: "calendar", title: g.busy ? "Waiting for Google…" : "Connect Google Calendar", disabled: g.busy, onClick: () => g.refresh(view), sub: "Shows your events here, and your dated tasks in a separate Google calendar named Cadence" }) : React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "frow" },
+                React.createElement("span", null,
+                    "Your events",
+                    React.createElement("small", null, g.busy ? "Reading…" : "Read " + relTime(g.copy.at))),
+                React.createElement("button", { className: "btn btn-ghost btn-sm", disabled: g.busy, onClick: () => g.refresh(view) }, "Refresh"),
+                React.createElement("button", { className: "btn btn-red btn-sm", onClick: g.forget }, "Disconnect")),
+            React.createElement(Field, { name: "Dated tasks in Google", hint: out },
+                React.createElement("input", { type: "checkbox", role: "switch", className: "sw", checked: g.pushes, onChange: e => g.setPushes(e.target.checked) })))),
+        g.err && React.createElement("div", { className: "note-line form late", role: "alert" }, g.err),
+        g.copy && g.copy.missed.length > 0 && React.createElement("div", { className: "note-line form" },
+            "Couldn't read: ",
+            g.copy.missed.join(", "),
+            "."),
+        React.createElement("div", { className: "note-line form" }, "Your own calendars are only read, and that copy stays on this device. The Cadence calendar is one way: change a task here, not there. Google gives access for an hour at a time, then asks for a click on Refresh.")));
 }
 // ── PomoBar ───────────────────────────────────────────────────
 // Owns its one-second clock so a running timer re-renders this strip, not the whole App. It floats in the
@@ -1546,7 +1673,7 @@ function FloatProcess({ item, total, inbox, onSorted }) {
 // Read-mostly: click a day to inspect its items; complete or jump to the source
 // list from the day panel. Not a stored list — derives entirely from `items`.
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
+function CalendarView({ compact, google: g, items, pnameOf, onComplete, onGoto, onEdit }) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayISO = isoDate(today);
@@ -1566,13 +1693,15 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
     // within a day: timed appointments first (chronological), then untimed due, then starts
     const sortKey = x => x._kind === "start" ? "25:00" : (x.dueTime || "24:00");
     Object.values(byDate).forEach(arr => arr.sort((a, b) => sortKey(a).localeCompare(sortKey(b))));
+    const events = eventsByDay(g.on && g.copy ? g.copy.events : []); // Google's, shown after the tasks and never mixed into them
     const y = cursor.getFullYear(), mo = cursor.getMonth();
     const startDow = (new Date(y, mo, 1).getDay() + 6) % 7; // Monday-first
     const daysInMonth = new Date(y, mo + 1, 0).getDate();
     const cells = [...Array(startDow).fill(null), ...Array.from({ length: daysInMonth }, (_, d) => new Date(y, mo, d + 1))];
     const stepMonth = n => setCursor(new Date(y, mo + n, 1));
     const goToday = () => { setCursor(new Date(today.getFullYear(), today.getMonth(), 1)); setSelected(todayISO); };
-    const selItems = byDate[selected] || [];
+    const selItems = byDate[selected] || [], selEvents = events[selected] || [];
+    const unread = g.on && g.copy && (new Date(y, mo + 1, 1) <= g.copy.from || new Date(y, mo, 1) >= g.copy.to);
     const mark = (i, iso) => i._kind === "start" ? "start" : iso < todayISO ? "od" : i._list; // a start day in the past isn't overdue
     return (React.createElement("div", { className: compact ? undefined : "cal-wrap" },
         React.createElement("div", { className: "panel cal" + (dots ? " small" : "") },
@@ -1589,25 +1718,32 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
                 cells.map((d, idx) => {
                     if (!d)
                         return React.createElement("div", { key: idx });
-                    const iso = isoDate(d), list = byDate[iso] || [];
-                    return (React.createElement("button", { key: idx, onClick: () => setSelected(iso), "aria-pressed": iso === selected, className: "cal-d" + (iso === todayISO ? " today" : "") + (iso === selected ? " on" : ""), "aria-label": d.toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + (list.length ? `, ${list.length} item${list.length > 1 ? "s" : ""}` : "") },
+                    const iso = isoDate(d), list = byDate[iso] || [], evs = events[iso] || [], room = Math.max(0, 3 - list.length), over = list.length + evs.length - 3;
+                    return (React.createElement("button", { key: idx, onClick: () => setSelected(iso), "aria-pressed": iso === selected, className: "cal-d" + (iso === todayISO ? " today" : "") + (iso === selected ? " on" : ""), "aria-label": d.toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + (list.length ? `, ${list.length} item${list.length > 1 ? "s" : ""}` : "") + (evs.length ? `, ${evs.length} event${evs.length > 1 ? "s" : ""}` : "") },
                         React.createElement("b", null, d.getDate()),
-                        dots ? React.createElement("span", { className: "dots" }, list.slice(0, 3).map(i => React.createElement("i", { key: i.id + i._kind, className: mark(i, iso) })))
+                        dots ? React.createElement("span", { className: "dots" },
+                            list.slice(0, 3).map(i => React.createElement("i", { key: i.id + i._kind, className: mark(i, iso) })),
+                            room > 0 && evs.length > 0 && React.createElement("i", { className: "g" }))
                             : list.slice(0, 3).map(i => (React.createElement("span", { key: i.id + i._kind, title: (i._kind === "start" ? "Starts: " : "") + i.title, className: mark(i, iso) === "od" ? "late" : "" },
                                 React.createElement("i", { className: mark(i, iso) }),
                                 React.createElement("em", null,
                                     i._kind !== "start" && i.dueTime ? i.dueTime + " " : "",
                                     i.title)))),
-                        !dots && list.length > 3 && React.createElement("span", { className: "meta", style: { fontSize: 12 } },
+                        !dots && evs.slice(0, room).map((v, k) => React.createElement("span", { key: "g" + k, title: v.title, className: "g" },
+                            React.createElement("i", { className: "g" }),
+                            React.createElement("em", null,
+                                v.allDay || isoDate(v.s) !== iso ? "" : clock24(v.s) + " ",
+                                v.title))),
+                        !dots && over > 0 && React.createElement("span", { className: "meta", style: { fontSize: 12 } },
                             "+",
-                            list.length - 3,
+                            over,
                             " more")));
                 }))),
         React.createElement("section", null,
             React.createElement("h2", null,
                 selected === todayISO ? "Today, " : "",
                 new Date(selected + "T00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")),
-            selItems.length === 0 ? React.createElement("div", { className: "note-line", style: { paddingTop: 0 } }, "Nothing scheduled.") : (React.createElement("div", { className: "panel" }, selItems.map(i => {
+            selItems.length === 0 ? React.createElement("div", { className: "note-line", style: { paddingTop: 0 } }, selEvents.length ? "No tasks." : "Nothing scheduled.") : (React.createElement("div", { className: "panel" }, selItems.map(i => {
                 const isStart = i._kind === "start", bits = [isStart ? "Starts" : i.dueTime && fmtTime(i.dueTime), META[i._list].label, pnameOf(i), i.context && i.context !== "@anywhere" && i.context, i.waitingFor && "from " + i.waitingFor].filter(Boolean);
                 return (React.createElement("div", { key: i.id + i._kind, className: "row" },
                     i._list !== "projects" ? React.createElement("button", { className: "tick", onClick: () => onComplete(i._list, { ...i }), title: "Mark done", "aria-label": "Mark done: " + i.title })
@@ -1620,7 +1756,24 @@ function CalendarView({ compact, items, pnameOf, onComplete, onGoto, onEdit }) {
                             bits.join(" · "))),
                     React.createElement("button", { className: "ibtn", onClick: () => onGoto(i._list), title: "Open " + META[i._list].label, "aria-label": "Open " + META[i._list].label },
                         React.createElement(Ico, { n: "open" }))));
-            }))))));
+            }))),
+            selEvents.length > 0 && React.createElement(React.Fragment, null,
+                React.createElement("h2", { style: { marginTop: 22 } }, "Google Calendar"),
+                React.createElement("div", { className: "panel agenda" }, selEvents.map((v, k) => {
+                    const from = isoDate(v.s) < selected ? "…" : clock24(v.s), to = isoDate(v.e - 1) > selected ? "…" : clock24(v.e);
+                    return React.createElement("div", { key: k, className: !v.allDay && !v.free && v.s <= Date.now() && v.e > Date.now() ? "on" : undefined },
+                        React.createElement("span", null, v.allDay ? "All day" : from + "–" + to),
+                        React.createElement("span", { title: v.title }, v.title));
+                }))),
+            unread && React.createElement("div", { className: "note-line" },
+                "Google Calendar is read from last month to ",
+                GCAL_MONTHS,
+                " months ahead."),
+            g.on && (g.copy ? React.createElement(GoogleFoot, { google: g, view: "calendar" }) : React.createElement(React.Fragment, null,
+                React.createElement("button", { className: "btn btn-ghost wide", style: { marginTop: 14 }, disabled: g.busy, onClick: () => g.refresh("calendar") },
+                    React.createElement(Ico, { n: "calendar" }),
+                    g.busy ? "Waiting for Google…" : "Show Google Calendar here"),
+                g.err && React.createElement("div", { className: "note-line late", role: "alert" }, g.err))))));
 }
 // ── WeeklyReview ──────────────────────────────────────────────
 // GTD's keystone Reflect habit, as a guided checklist: get clear → get current →
@@ -2254,7 +2407,7 @@ function LookSettings() {
             React.createElement("input", { type: "checkbox", role: "switch", className: "sw", checked: solid, onChange: e => set(e.target.checked) }))));
 }
 // ── DataModal: cloud sync + offline export / import ──────────
-function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, ai, onClose }) {
+function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, google, view, ai, onClose }) {
     const total = LISTS.reduce((n, l) => n + (counts[l] || 0), 0);
     const [newCtx, setNewCtx] = useState("");
     const fireAddCtx = () => { if (newCtx.trim()) {
@@ -2299,6 +2452,7 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
                         : React.createElement("small", null, c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet")),
                 c.failed && !c.syncing && React.createElement("button", { onClick: c.onConnect, className: "btn btn-pri btn-sm" }, "Sign in again"),
                 React.createElement("button", { onClick: c.onDisconnect, className: "btn btn-red btn-sm" }, "Disconnect")))),
+        React.createElement(GoogleSettings, { google: google, view: view }),
         React.createElement("h2", null, "Look"),
         React.createElement(LookSettings, null),
         React.createElement("h2", null, "Pomodoro"),

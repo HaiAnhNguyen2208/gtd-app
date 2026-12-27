@@ -1,12 +1,10 @@
-# GTD — public PWA mirror
+# Cadence: the live app
 
-This is the **public, install-from-phone mirror** of the GTD app. It contains only
-the static front-end (no server, no data) so GitHub Pages can serve it over HTTPS.
+This is what runs at the Pages address: the built, static front-end of Cadence. No server, and no data.
 
-- **Source of truth:** the private `GTD` repo. Do not edit files here by hand —
-  they are regenerated from the private repo's `index.html` + `static/`
-  by `deploy_pages.ps1` and pushed.
-- **No personal data lives here.** GTD data stays in each device's `localStorage`
+- **Don't edit files here by hand.** The Release workflow puts a tested build of the private source here, and
+  Go back brings an earlier version back. Both are under Actions.
+- **No personal data lives here.** Data stays in each device's `localStorage`
   (and optionally your own OneDrive); none of it is in this repo.
 
 ## Install on a phone

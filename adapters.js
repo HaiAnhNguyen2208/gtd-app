@@ -163,6 +163,172 @@ const Drive = {
   },
 };
 
+// ── Google Calendar ──────────────────────────────────────────
+// Two halves that never mix: the owner's calendars are only read, and dated items are written only to a separate
+// "Cadence" calendar this app makes. Paste the OAuth client ID (type "Web application") here: public, like
+// MS_CLIENT_ID; its client secret is never used. Blank ⇒ none of this shows. Registration steps: see README.
+const GOOGLE_CLIENT_ID = "981190391707-b64tnhhpbs0dasefac63nv14mf7aveg8.apps.googleusercontent.com";
+const GCAL_READ   = ["https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+                     "https://www.googleapis.com/auth/calendar.events.readonly"];
+const GCAL_WRITE  = "https://www.googleapis.com/auth/calendar.app.created";   // only calendars this app made
+const GCAL_API    = "https://www.googleapis.com/calendar/v3/";
+const GCAL_KEY    = "gtd_gcal_v1";        // the copy of the events: device-local, never in `items`
+const GCAL_ACCESS = "gtd_gcal_access";    // sessionStorage: {token, until, write}, gone with the window
+const GCAL_STATE  = "gtd_gcal_state";     // sessionStorage: a sign-in on its way {state, view}
+const GCAL_NOPUSH = "gtd_gcal_nopush_v1"; // "1" ⇒ this device writes nothing
+const GCAL_NOTE   = "Dated items from the Cadence app.";   // how the app knows its own calendar, on any device
+const GCAL_MONTHS = 4;                    // read from last month to this many months ahead
+
+// A static page can't renew Google access by itself (that takes a client secret), so it lasts an hour and
+// then needs the owner's click; what was read stays on screen.
+const GCal = {
+  _access: null, _own: null, _done: "", _queue: Promise.resolve(),
+  configured() { return !!GOOGLE_CLIENT_ID; },
+  // Google refuses to sign in inside an embedded view, which the Android app is; the desktop shell hands it to the browser.
+  available() { return this.configured() && !window.AndroidWidget && (!window.GTDDesktop || !!window.GTDDesktop.googleAuth); },
+  cached() {
+    try { const c = JSON.parse(localStorage.getItem(GCAL_KEY)); return c && Array.isArray(c.events) ? c : null; } catch { return null; }
+  },
+  _got() {
+    if (!this._access) try { this._access = JSON.parse(sessionStorage.getItem(GCAL_ACCESS)); } catch {}
+    return this._access;
+  },
+  live() { const a = this._got(); return !!a && Date.now() < a.until; },
+  canWrite() { return this.live() && !!this._got().write; },
+  pushes() { try { return localStorage.getItem(GCAL_NOPUSH) !== "1"; } catch { return false; } },
+  setPushes(on) { this._done = ""; try { on ? localStorage.removeItem(GCAL_NOPUSH) : localStorage.setItem(GCAL_NOPUSH, "1"); } catch {} },
+  _drop() { this._access = this._own = null; this._done = ""; try { sessionStorage.removeItem(GCAL_ACCESS); } catch {} },
+  forget() { this._drop(); try { localStorage.removeItem(GCAL_KEY); } catch {} },
+
+  _url(state) {
+    const me = (this.cached() || {}).me;   // the account used last, so Google needn't ask which
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+      client_id: GOOGLE_CLIENT_ID, redirect_uri: new URL("./", location.href.split(/[?#]/)[0]).href, response_type: "token",
+      scope: [...GCAL_READ, GCAL_WRITE].join(" "), state, ...(me ? { login_hint: me } : {}) });
+  },
+  // Takes what follows "#" in Google's redirect. Reading is required; writing can be left unticked on Google's page.
+  _accept(answer, state) {
+    const p = new URLSearchParams(answer), err = p.get("error");
+    if (!state || p.get("state") !== state) throw new Error("That sign-in was not started here. Try again.");
+    if (err) throw new Error(err === "access_denied" ? "Google Calendar access was not granted." : "Google said: " + err);
+    const granted = (p.get("scope") || "").split(" ");
+    if (!p.get("access_token") || !GCAL_READ.every(s => granted.includes(s))) throw new Error("Cadence needs to see your calendars and events. Tick both on Google's page, then try again.");
+    this._drop();
+    this._access = { token: p.get("access_token"), until: Date.now() + ((Number(p.get("expires_in")) || 3600) - 60) * 1000, write: granted.includes(GCAL_WRITE) };
+    try { sessionStorage.setItem(GCAL_ACCESS, JSON.stringify(this._access)); } catch {}
+  },
+  // In a browser this leaves the page; Google brings it back and takeReturn() picks up there.
+  async _signIn(view) {
+    const state = crypto.randomUUID();
+    if (window.GTDDesktop) {
+      let answer;
+      try { answer = await window.GTDDesktop.googleAuth(this._url(state)); }
+      catch (e) { throw new Error(String(e.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, "")); }
+      return this._accept(answer, state);
+    }
+    sessionStorage.setItem(GCAL_STATE, JSON.stringify({ state, view }));
+    location.assign(this._url(state));
+    return new Promise(() => {});
+  },
+  // Did this load come back from Google? → { ok, err, view }. Must run before MSAL reads the address.
+  takeReturn() {
+    const out = { ok:false, err:"", view:"" }, answer = location.hash.slice(1), p = new URLSearchParams(answer);
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(GCAL_STATE));
+      const ours = saved && p.get("state") === saved.state;
+      if (ours || p.get("access_token")) history.replaceState(null, "", location.pathname + location.search);   // a token never stays in the address
+      if (!ours) return out;
+      sessionStorage.removeItem(GCAL_STATE);
+      out.view = saved.view || "";
+      this._accept(answer, saved.state);
+      out.ok = true;
+    } catch (e) { out.err = e.message; }
+    return out;
+  },
+
+  async _call(method, path, params, body) {
+    for (let wait = 1000; ; wait *= 2) {
+      const r = await fetch(GCAL_API + path + (params ? "?" + new URLSearchParams(params) : ""), { method,
+        headers: { Authorization: "Bearer " + (this._got() || {}).token, ...(body ? { "Content-Type": "application/json" } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (r.status === 401) { this._drop(); throw new Error("Google access has ended. Refresh again."); }
+      if (r.ok) return r.status === 204 ? null : r.json();
+      const why = await r.json().then(d => d.error || {}, () => ({}));
+      const reason = ((why.errors || [])[0] || {}).reason || "";
+      if ((r.status === 429 || /rateLimitExceeded/i.test(reason)) && wait < 8000) { await new Promise(done => setTimeout(done, wait)); continue; }
+      const e = new Error(reason === "accessNotConfigured" ? "The Google Calendar API is not switched on in the Google project yet." : "Google Calendar answered " + r.status + ".");
+      e.status = r.status;
+      throw e;
+    }
+  },
+  async _all(path, params) {
+    const out = []; let pageToken = "";
+    do {
+      const d = await this._call("GET", path, { ...params, ...(pageToken ? { pageToken } : {}) });
+      out.push(...(d.items || []));
+      pageToken = d.nextPageToken || "";
+    } while (pageToken);
+    return out;
+  },
+  _isOwn(c) { return String(c.description || "").startsWith(GCAL_NOTE); },
+
+  // Reads the calendars ticked in Google Calendar, without our own. `ask` lets it go through Google's page first.
+  async refresh(ask, view) {
+    if (!this.live()) { if (!ask) return this.cached(); await this._signIn(view); }
+    const from = new Date(); from.setHours(0, 0, 0, 0); from.setMonth(from.getMonth() - 1, 1);
+    const to   = new Date(from); to.setMonth(to.getMonth() + GCAL_MONTHS + 1);
+    const list = await this._all("users/me/calendarList", { maxResults: 250, showHidden: true });
+    this._own  = list.filter(c => this._isOwn(c)).map(c => c.id).sort();
+    const missed = [];
+    const read = await Promise.all(list.filter(c => c.selected && !c.hidden && !this._isOwn(c)).map(c =>
+      this._all("calendars/" + encodeURIComponent(c.id) + "/events", { singleEvents: true, maxResults: 2500, timeMin: from.toISOString(), timeMax: to.toISOString(),
+        fields: "nextPageToken,items(id,summary,status,transparency,start,end,attendees(self,responseStatus))" })
+      // a subscription whose calendar is gone must not take the others with it, but it is named
+      .catch(e => { if (e.status !== 404 && e.status !== 403) throw e; missed.push(c.summaryOverride || c.summary || "a calendar"); return []; })));
+    const ms = t => new Date(t.dateTime || t.date + "T00:00").getTime();
+    const events = read.flat()
+      .filter(v => v.status !== "cancelled" && v.start && v.end && !(v.attendees || []).some(a => a.self && a.responseStatus === "declined"))
+      .map(v => ({ s: ms(v.start), e: ms(v.end), title: v.summary || "Busy", ...(v.start.date ? { allDay: 1 } : {}), ...(v.transparency === "transparent" ? { free: 1 } : {}) }));
+    const copy = { at: Date.now(), from: from.getTime(), to: to.getTime(), me: (list.find(c => c.primary) || {}).id || "", missed, events };
+    try { localStorage.setItem(GCAL_KEY, JSON.stringify(copy)); } catch {}
+    return copy;
+  },
+
+  // Makes the Cadence calendar hold exactly the dated items. One run at a time; unchanged items cost nothing.
+  push(state) {
+    const run = this._queue.then(() => this._push(state));
+    this._queue = run.catch(() => {});
+    return run;
+  },
+  async _push(state) {
+    if (!this.canWrite() || !this.pushes()) return false;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, wanted = googleEvents(state, timeZone), sig = JSON.stringify(wanted);
+    if (sig === this._done) return false;
+    if (!this._own) this._own = (await this._all("users/me/calendarList", { maxResults: 250, showHidden: true })).filter(c => this._isOwn(c)).map(c => c.id).sort();
+    if (!this._own.length) {
+      if (!wanted.length) return false;
+      this._own = [(await this._call("POST", "calendars", null, { summary: "Cadence", timeZone,
+        description: GCAL_NOTE + " Changes made here are overwritten; edit them in Cadence." })).id];
+    }
+    // Two devices that connect at the same moment could each make one: the first is used, the others are emptied.
+    for (const [k, id] of this._own.entries()) {
+      const path = "calendars/" + encodeURIComponent(id) + "/events", quiet = { sendUpdates: "none" };
+      const there = await this._all(path, { maxResults: 2500, timeZone, fields: "nextPageToken,items(id,summary,start,end)" });
+      const { put, drop } = gcalDiff(there, k ? [] : wanted);
+      for (const { isNew, ...v } of put) {
+        const body = { ...v, status: "confirmed", transparency: "transparent", reminders: { useDefault: false } };
+        const change = () => this._call("PUT", path + "/" + v.id, quiet, body);
+        // an id Google has seen before (an undone delete, another device) can only be updated
+        if (isNew) await this._call("POST", path, quiet, body).catch(e => { if (e.status !== 409) throw e; return change(); });
+        else await change();
+      }
+      for (const eid of drop) await this._call("DELETE", path + "/" + eid, quiet).catch(e => { if (e.status !== 404 && e.status !== 410) throw e; });
+    }
+    this._done = sig;
+    return true;
+  },
+};
+
 // ── Android home-screen widget bridge ────────────────────────
 // Present only inside the Android wrapper APK (see android/), which injects an
 // `AndroidWidget` object into the WebView. The widget runs in a different process

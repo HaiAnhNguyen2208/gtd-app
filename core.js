@@ -78,6 +78,66 @@ const readLaunchIntent = () => {
   } catch {}
   return out;
 };
+// ── Google Calendar, the pure half (GCal in adapters.js does the talking) ──
+// Events in memory are { s, e, title, allDay?, free? }, s and e in ms, e exclusive.
+const GAP_MIN = 15 * 60000;
+// A stretch of time as rows: what is on, and every gap long enough to start something in.
+// All-day events and those marked Free take no time. → [{ s, e, title } | { s, e, gap:true }]
+const calendarRows = (events, from, to) => {
+  const rows = []; let at = from;
+  const gap = until => { if (until - at >= GAP_MIN) rows.push({ s:at, e:until, gap:true }); };
+  events.filter(v => !v.allDay && !v.free && v.e > from && v.s < to).sort((a, b) => a.s - b.s || a.e - b.e).forEach(v => {
+    gap(v.s);
+    rows.push(v);
+    at = Math.max(at, v.e);
+  });
+  gap(to);
+  return rows;
+};
+const fmtSpan = ms => { const m = Math.round(ms/60000), h = Math.floor(m/60); return h ? h + "h" + (m%60 ? String(m%60).padStart(2,"0") : "") : m + "m"; };
+// → { "YYYY-MM-DD": [event] }, an event under every day it touches, all-day ones first
+const eventsByDay = events => {
+  const out = {};
+  (events||[]).slice().sort((a, b) => (b.allDay?1:0) - (a.allDay?1:0) || a.s - b.s || a.e - b.e).forEach(v => {
+    const d = new Date(v.s); d.setHours(12, 0, 0, 0);
+    const last = isoDate(Math.max(v.s, v.e - 1));
+    for (let k = 0; k < 400; k++) {
+      const iso = isoDate(d);
+      (out[iso] = out[iso] || []).push(v);
+      if (iso >= last) break;
+      d.setDate(d.getDate() + 1);
+    }
+  });
+  return out;
+};
+
+// The dated items as events for the Cadence calendar in Google: the same days the Calendar view shows, titles
+// only. The id comes from the item's, so two devices write one event and not two; Google allows 0-9 and a-v in it.
+const GCAL_EVENT_MIN = 30;   // how long an appointment is drawn, since an item has only a start
+const gcalEventId = (id, kind) => "cadence" + kind + Array.from(String(id)).map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+const googleEvents = (state, timeZone) => {
+  const out = [], isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d||"");
+  const later = (day, mins) => new Date(Date.UTC(...day.split("-").map((n, k) => n - (k === 1 ? 1 : 0))) + mins * 60000).toISOString();
+  const add = (i, kind, title, day, time) => {
+    const at = /^\d{2}:\d{2}$/.test(time||"") ? time.slice(0, 2) * 60 + +time.slice(3) : null;
+    const point = mins => ({ dateTime: later(day, mins).slice(0, 19), timeZone });
+    out.push({ id: gcalEventId(i.id, kind), summary: title.trim().slice(0, 500) || "(No title)",
+      start: at === null ? { date: day } : point(at), end: at === null ? { date: later(day, 1440).slice(0, 10) } : point(at + GCAL_EVENT_MIN) });
+  };
+  DATED.forEach(l => (state[l]||[]).forEach(i => {
+    if (isDay(i.dueDate)) add(i, "d", i.title||"", i.dueDate, i.dueTime);
+    if (isDay(i.startDate) && i.startDate !== i.dueDate) add(i, "s", "Starts: " + (i.title||""), i.startDate, "");
+  }));
+  return out;
+};
+// What to write so the calendar holds exactly `wanted`. Events added there by hand are not ours to touch.
+const gcalDiff = (existing, wanted) => {
+  const key = v => [v.summary, ...[v.start, v.end].map(p => p ? p.date || String(p.dateTime).slice(0, 19) : "")].join("|");
+  const have = new Map(existing.filter(v => String(v.id).startsWith("cadence")).map(v => [v.id, key(v)]));
+  const keep = new Set(wanted.map(v => v.id));
+  return { put: wanted.filter(v => have.get(v.id) !== key(v)).map(v => ({ ...v, isNew: !have.has(v.id) })), drop: [...have.keys()].filter(id => !keep.has(id)) };
+};
+
 // ═══ DATA CORE (schema v2) ═══════════════════════════════════
 // Pure data functions — no DOM, no network. tests/test_data_core.js runs this file in a bare
 // Node VM, so keep it free of JSX and browser APIs.

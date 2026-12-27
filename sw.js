@@ -1,9 +1,10 @@
 /* GTD service worker — makes the app installable and fully usable offline.
  *
  * App shell (HTML, scripts, CDN React + icons) is precached on install and
- * served cache-first. */
+ * served cache-first, the page included: a device runs one whole version until
+ * the next one is completely here, never a new page with old scripts. */
 
-const CACHE = "gtd-v63";
+const CACHE = "gtd-v64";
 
 const SHELL = [
   "./",
@@ -25,8 +26,15 @@ const SHELL = [
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
-    // allSettled so one flaky CDN fetch can't abort the whole install
-    await Promise.allSettled(SHELL.map((u) => c.add(u)));
+    // The app's own files: all of them, straight from the server (the browser may still hold the last
+    // version's copies for ten minutes), or the install fails and the running version stays.
+    // The CDN ones may fail: they never change, and the page fetches them itself.
+    const own = SHELL.filter((u) => !u.startsWith("https:")), cdn = SHELL.filter((u) => u.startsWith("https:"));
+    await Promise.all(own.map((u) => c.add(new Request(u, { cache: "reload" }))));
+    // GitHub's servers don't all change at the same moment: the scripts must be this version's too.
+    const app = await (await c.match("app.js")).text();
+    if (!app.includes(`const APP_VERSION = "${CACHE.replace("gtd-", "")}"`)) throw new Error("app.js is from another version");
+    await Promise.allSettled(cdn.map((u) => c.add(u)));
     await self.skipWaiting();
   })());
 });
@@ -52,17 +60,14 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // OneDrive auth + data, and the Anthropic API, must always hit the network —
-  // never cache or intercept. (Claude calls are POST, so the guard above already lets
-  // them through; this keeps the intent explicit and covers any future GET.)
-  if (url.hostname === "graph.microsoft.com" || url.hostname === "login.microsoftonline.com"
-      || url.hostname === "api.anthropic.com" || url.hostname.endsWith(".supabase.co")) return;
+  // Only the app's own files and its CDN are ever cached. Everything else (OneDrive, sign-in, Claude,
+  // the feed, a calendar) goes straight to the network: a copy here would be stale, and personal.
+  if (url.origin !== self.location.origin && url.origin !== "https://unpkg.com") return;
 
-  if (req.mode === "navigate") {                          // app shell: network, fall back to cached page
-    e.respondWith((async () => {
-      try { return await fetch(req); }
-      catch { return (await caches.match("./")) || (await caches.match(req)) || Response.error(); }
-    })());
+  if (req.mode === "navigate") {
+    const home = new URL("./", self.location).pathname;
+    if (url.pathname === home || url.pathname === home + "index.html")   // the page, from the same version as the scripts
+      e.respondWith((async () => (await caches.match("./")) || fetch(req))());
     return;
   }
 

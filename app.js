@@ -1,8 +1,9 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v68";
+const APP_VERSION = "v69";
 const LAUNCH = readLaunchIntent();
-const GCAL_BACK = GCal.takeReturn();
-const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
+const GOOGLE_BACK = GAuth.takeReturn();
+const GCAL_BACK = GOOGLE_BACK;
+const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "", recurrence: "" };
 const NAV_DAY = ["today", "calendar", "workout"];
 const NAV_TASKS = ["inbox", "next", "waiting", "projects"];
 const NAV_MORE = ["someday", "reference", "done", "review", "chat"];
@@ -50,7 +51,8 @@ const ICONS = {
   send: "M12 19V5M6 11l6-6 6 6",
   stop: "M7.5 7.5h9v9h-9z",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20a7.5 7.5 0 0 1 15 0",
-  down2: "M12 4v11M7 10.5l5 5 5-5M5 20h14"
+  down2: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
+  repeat: "M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"
 };
 const Ico = ({ n, s = 20, fill }) => /* @__PURE__ */ React.createElement(
   "svg",
@@ -101,14 +103,76 @@ const DateFields = ({ start, setStart, due, setDue, time, setTime }) => /* @__PU
 } })), due && setTime && /* @__PURE__ */ React.createElement(Field, { name: "Time", hint: "Only for an appointment" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "time", "aria-label": "Due time", value: time, onChange: (e) => setTime(e.target.value) })));
 const Tag = ({ tone, children }) => /* @__PURE__ */ React.createElement("span", { className: "tag" + (tone ? " " + tone : "") }, children);
 const Seg = ({ options, value, onChange, label }) => /* @__PURE__ */ React.createElement("div", { className: "seg fit", role: "group", "aria-label": label }, options.map(([v, t]) => /* @__PURE__ */ React.createElement("button", { type: "button", key: v, className: value === v ? "on" : "", "aria-pressed": value === v, onClick: () => onChange(v) }, t)));
+const resolveSmartTitle = (value, dismissed, nowDate) => {
+  const src = String(value == null ? "" : value);
+  const parsed = parseTaskInput(src, nowDate || /* @__PURE__ */ new Date());
+  if (parsed.match && dismissed && dismissed.has(parsed.match.text.toLowerCase())) {
+    return { cleanTitle: src.trim(), dueDate: "", dueTime: "", recurrence: "", match: null };
+  }
+  return parsed;
+};
+function SmartTitleInput({ value, onChange, dismissed, onDismiss, manual, onEnter, placeholder, ariaLabel, autoFocus, box, id }) {
+  const inputRef = React.useRef(null);
+  const mirrorRef = React.useRef(null);
+  const parsed = resolveSmartTitle(value, dismissed);
+  const m = parsed.match;
+  const syncScroll = () => {
+    if (inputRef.current && mirrorRef.current) mirrorRef.current.scrollLeft = inputRef.current.scrollLeft;
+  };
+  const dismiss = () => {
+    if (m && onDismiss) onDismiss(m.text.toLowerCase());
+  };
+  const showDateChip = !!(m && (parsed.dueDate && !(manual && manual.dueDate) || parsed.dueTime && !(manual && manual.dueTime)));
+  const showRecChip = !!(m && parsed.recurrence && !(manual && manual.recurrence));
+  const dateText = [
+    parsed.dueDate && !(manual && manual.dueDate) ? dayText(parsed.dueDate) : "",
+    parsed.dueTime && !(manual && manual.dueTime) ? parsed.dueTime : ""
+  ].filter(Boolean).join(" ");
+  return /* @__PURE__ */ React.createElement("div", { className: "smart-in" + (box ? " smart-in-box" : "") }, /* @__PURE__ */ React.createElement("div", { className: "smart-in-wrap" }, /* @__PURE__ */ React.createElement("div", { ref: mirrorRef, className: "smart-in-mirror", "aria-hidden": "true" }, m ? /* @__PURE__ */ React.createElement(React.Fragment, null, value.slice(0, m.start), /* @__PURE__ */ React.createElement("mark", { className: "date-hl", onClick: dismiss }, value.slice(m.start, m.end)), value.slice(m.end)) : value), /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      ref: inputRef,
+      id,
+      autoFocus,
+      className: "smart-in-input",
+      value,
+      placeholder,
+      "aria-label": ariaLabel,
+      onChange: (e) => {
+        onChange(e.target.value);
+        syncScroll();
+      },
+      onScroll: syncScroll,
+      onInput: syncScroll,
+      onKeyUp: syncScroll,
+      onClick: (e) => {
+        if (m && e.target.selectionStart === e.target.selectionEnd && e.target.selectionStart > m.start && e.target.selectionStart < m.end) {
+          dismiss();
+        }
+      },
+      onKeyDown: (e) => {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing && onEnter) {
+          e.preventDefault();
+          onEnter();
+        }
+      }
+    }
+  )), (showDateChip || showRecChip) && /* @__PURE__ */ React.createElement("div", { className: "smart-chips" }, showDateChip && /* @__PURE__ */ React.createElement("span", { className: "smart-chip" }, /* @__PURE__ */ React.createElement(Ico, { n: "calendar", s: 13 }), /* @__PURE__ */ React.createElement("span", null, dateText), /* @__PURE__ */ React.createElement("button", { type: "button", className: "smart-chip-x", onClick: dismiss, title: "Keep as plain text", "aria-label": "Dismiss parsed date" }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 13 }))), showRecChip && /* @__PURE__ */ React.createElement("span", { className: "smart-chip rec" }, /* @__PURE__ */ React.createElement(Ico, { n: "repeat", s: 13 }), /* @__PURE__ */ React.createElement("span", null, parsed.recurrence), /* @__PURE__ */ React.createElement("button", { type: "button", className: "smart-chip-x", onClick: dismiss, title: "Keep as plain text", "aria-label": "Dismiss parsed recurrence" }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 13 })))));
+}
 function App() {
   const [items, setItems] = useState(null);
-  const [active, setActive] = useState(LAUNCH.view || (GCAL_BACK.err ? "calendar" : GCAL_BACK.view) || "today");
+  const backView = GOOGLE_BACK.view && META[GOOGLE_BACK.view] ? GOOGLE_BACK.view : "";
+  const [active, setActive] = useState(LAUNCH.view || (GOOGLE_BACK.err && GOOGLE_BACK.view !== "settings" ? "calendar" : backView) || "today");
   const [ctx, setCtx] = useState("all");
   const [capture, setCapture] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [added, setAdded] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
+  const [formManual, setFormManual] = useState({ dueDate: false, dueTime: false, recurrence: false });
+  const [formDismissed, setFormDismissed] = useState(() => /* @__PURE__ */ new Set());
+  const [capDismissed, setCapDismissed] = useState(() => /* @__PURE__ */ new Set());
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [enerF, setEnerF] = useState("all");
   const [timeF, setTimeF] = useState("all");
   const [procItem, setProcItem] = useState(null);
@@ -116,13 +180,17 @@ function App() {
   const [promoteCand, setPromoteCand] = useState(null);
   const [editCand, setEditCand] = useState(null);
   const [history, setHistory] = useState([]);
-  const [showData, setShowData] = useState(false);
+  const [showData, setShowData] = useState(() => GOOGLE_BACK.view === "settings");
   const [navOpen, setNavOpen] = useState(false);
   const [moreNav, setMoreNav] = useState(false);
   const [capOpen, setCapOpen] = useState(LAUNCH.focusCapture && isPhone());
   const [q, setQ] = useState("");
   const [inboxSkip, setInboxSkip] = useState(0);
-  const [syncFailed, setSyncFailed] = useState(false);
+  const [odSyncFailed, setOdSyncFailed] = useState(false);
+  const [gdSyncFailed, setGdSyncFailed] = useState(false);
+  const [gdError, setGdError] = useState("");
+  const [gAuthErr, setGAuthErr] = useState(GOOGLE_BACK.err);
+  const [gAuthTick, setGAuthTick] = useState(0);
   const [day, setDay] = useState(() => isoDate(/* @__PURE__ */ new Date()));
   const [updateReady, setUpdateReady] = useState(false);
   const fileInputRef = React.useRef(null);
@@ -137,6 +205,8 @@ function App() {
   const itemsRef = React.useRef(null);
   const archiveRef = React.useRef([]);
   const lastSyncRef = React.useRef(0);
+  const odLastSyncRef = React.useRef(0);
+  const gdLastSyncRef = React.useRef(0);
   const driveTimer = React.useRef(null);
   const setArchive = (a) => {
     archiveRef.current = a;
@@ -168,7 +238,26 @@ function App() {
       window.removeEventListener("gtd:feed", send);
     };
   }, [items && items.done]);
-  const google = useGoogle(items, !!odAccount && Drive.enabled() && !!lastSyncRef.current && !syncFailed);
+  const onGoogleAuthChange = useCallback(() => {
+    setGAuthTick((t) => t + 1);
+    if (GAuth.live() && GAuth.hasScope(GAUTH_EMAIL) && !GAuth.email()) {
+      GAuth.fetchEmail().then(() => setGAuthTick((t) => t + 1)).catch(() => {
+      });
+    }
+    if (GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope()) {
+      fullSyncRef.current();
+    }
+  }, []);
+  const odSynced = !!odAccount && Drive.enabled() && !!odLastSyncRef.current && !odSyncFailed;
+  const gdSynced = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope() && !!gdLastSyncRef.current && !gdSyncFailed;
+  const google = useGoogle(items, odSynced || gdSynced, gAuthTick, onGoogleAuthChange);
+  useEffect(() => {
+    if (!GAuth.live()) return;
+    if (GAuth.hasScope(GAUTH_EMAIL)) {
+      GAuth.fetchEmail().then(() => setGAuthTick((t) => t + 1)).catch(() => {
+      });
+    }
+  }, []);
   useEffect(() => {
     const h = () => setUpdateReady(true);
     window.addEventListener("gtd:update-ready", h);
@@ -220,26 +309,57 @@ function App() {
   }, []);
   const fullSync = useCallback(async () => {
     const cur = itemsRef.current || fresh();
-    const [drive, dArch] = await Promise.all([Drive.pull(), Drive.pullArchive()]);
-    let merged = mergeStates(cur, drive && drive.data);
-    let arch = mergeArchive(archiveRef.current, dArch && dArch.data);
+    const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
+    const useGd = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope();
+    const [drive, dArch, gdrive, gdArch] = await Promise.all([
+      useOd ? Drive.pull() : null,
+      useOd ? Drive.pullArchive() : null,
+      useGd ? GDrive.pull() : null,
+      useGd ? GDrive.pullArchive() : null
+    ]);
+    let merged = cur;
+    if (drive && drive.data) merged = mergeStates(merged, drive.data);
+    if (gdrive && gdrive.data) merged = mergeStates(merged, gdrive.data);
+    let arch = archiveRef.current;
+    if (dArch && dArch.data) arch = mergeArchive(arch, dArch.data);
+    if (gdArch && gdArch.data) arch = mergeArchive(arch, gdArch.data);
     const rot = splitArchive(merged, arch);
     if (rot) {
       merged = rot.state;
       arch = rot.archive;
     }
-    const final = adopt(merged);
+    let final = adopt(merged);
     if (!sameState(arch, archiveRef.current) || rot) setArchive(arch);
-    let failed = Drive.enabled() && !drive;
-    if (Drive.enabled() && (!drive || !sameState(drive.data, final))) {
-      const res = await Drive.push(final);
-      if (res.merged) adopt(res.merged);
-      if (!res.ok) failed = true;
-    }
     const archOutdated = (rem) => !Array.isArray(rem) || rem.length !== arch.length;
-    if (Drive.enabled() && arch.length && archOutdated(dArch && dArch.data)) Drive.pushArchive(arch);
-    if (!failed) lastSyncRef.current = Date.now();
-    setSyncFailed(failed);
+    let odFailed = false;
+    if (useOd) {
+      odFailed = !drive;
+      if (!drive || !sameState(drive.data, final)) {
+        const res = await Drive.push(final);
+        if (res.merged) final = adopt(res.merged);
+        if (!res.ok) odFailed = true;
+      }
+      if (arch.length && archOutdated(dArch && dArch.data)) Drive.pushArchive(arch);
+      if (!odFailed) odLastSyncRef.current = Date.now();
+    }
+    let gdFailed = false;
+    if (useGd) {
+      gdFailed = !gdrive;
+      if (gdrive && !sameState(gdrive.data, final)) {
+        const res = await GDrive.push(final);
+        if (res.merged) final = adopt(res.merged);
+        if (!res.ok) gdFailed = true;
+      }
+      if (!gdFailed && arch.length && archOutdated(gdArch && gdArch.data)) GDrive.pushArchive(arch);
+      if (!gdFailed) gdLastSyncRef.current = Date.now();
+      setGdError(gdFailed ? GDrive.lastError || "Google Drive sync failed." : "");
+    } else if (GDrive.available() && GDrive.enabled()) {
+      setGdError(GAuth.live() && !GDrive.hasScope() ? "Google Drive permission was not granted. Reconnect Google and allow app data access." : "");
+    }
+    if (useOd && !odFailed || useGd && !gdFailed) lastSyncRef.current = Date.now();
+    setOdSyncFailed(odFailed);
+    setGdSyncFailed(gdFailed);
+    setGAuthTick((t) => t + 1);
     setSyncTick((t) => t + 1);
   }, [adopt]);
   const fullSyncRef = React.useRef(fullSync);
@@ -259,40 +379,88 @@ function App() {
   }, []);
   useEffect(() => {
     const id = setInterval(async () => {
-      const drive = Drive.enabled() ? await Drive.pull() : null;
-      if (Drive.enabled() && !drive) setSyncFailed(true);
-      if (!(drive && drive.data)) return;
-      setSyncFailed(false);
+      const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
+      const useGd = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope();
+      if (!useOd && !useGd) return;
+      const [drive, gdrive] = await Promise.all([
+        useOd ? Drive.pull() : null,
+        useGd ? GDrive.pull() : null
+      ]);
+      if (useOd) setOdSyncFailed(!drive);
+      if (useGd) {
+        setGdSyncFailed(!gdrive);
+        setGdError(!gdrive ? GDrive.lastError || "Google Drive sync failed." : "");
+        if (!gdrive) setGAuthTick((t) => t + 1);
+      }
+      if (!(drive && drive.data) && !(gdrive && gdrive.data)) return;
       const cur = itemsRef.current || fresh();
-      const final = adopt(mergeStates(cur, drive.data));
+      let merged = cur;
+      if (drive && drive.data) merged = mergeStates(merged, drive.data);
+      if (gdrive && gdrive.data) merged = mergeStates(merged, gdrive.data);
+      let final = adopt(merged);
+      if (useOd && drive && !sameState(drive.data, final)) {
+        const res = await Drive.push(final);
+        if (res.merged) final = adopt(res.merged);
+        if (!res.ok) setOdSyncFailed(true);
+      }
+      if (useGd && gdrive && !sameState(gdrive.data, final)) {
+        const res = await GDrive.push(final);
+        if (res.merged) final = adopt(res.merged);
+        if (!res.ok) {
+          setGdSyncFailed(true);
+          setGdError(GDrive.lastError || "Google Drive sync failed.");
+          setGAuthTick((t) => t + 1);
+        }
+      }
+      if (useOd && drive) odLastSyncRef.current = Date.now();
+      if (useGd && gdrive) gdLastSyncRef.current = Date.now();
       if (!sameState(final, cur)) {
         lastSyncRef.current = Date.now();
         setSyncTick((t) => t + 1);
       }
-      if (!sameState(drive.data, final)) {
-        const res = await Drive.push(final);
-        if (res.merged) adopt(res.merged);
-      }
     }, 45e3);
     return () => clearInterval(id);
   }, [adopt]);
-  const drivePush = useCallback((d) => {
-    if (!Drive.enabled()) return;
+  const cloudPush = useCallback((d) => {
+    const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
+    const useGd = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope();
+    if (!useOd && !useGd) return;
     if (driveTimer.current) clearTimeout(driveTimer.current);
-    driveTimer.current = setTimeout(() => {
-      Drive.push(d).then((res) => {
-        setSyncFailed(!res.ok);
-        if (!res.ok) return;
-        if (res.merged) adopt(res.merged);
+    driveTimer.current = setTimeout(async () => {
+      let latest = d;
+      let anyOk = false;
+      if (useOd) {
+        const res = await Drive.push(latest);
+        setOdSyncFailed(!res.ok);
+        if (res.ok) {
+          anyOk = true;
+          odLastSyncRef.current = Date.now();
+          if (res.merged) latest = adopt(res.merged);
+        }
+      }
+      if (useGd) {
+        const res = await GDrive.push(latest);
+        setGdSyncFailed(!res.ok);
+        if (res.ok) {
+          anyOk = true;
+          gdLastSyncRef.current = Date.now();
+          setGdError("");
+          if (res.merged) latest = adopt(res.merged);
+        } else {
+          setGdError(GDrive.lastError || "Google Drive sync failed.");
+          setGAuthTick((t) => t + 1);
+        }
+      }
+      if (anyOk) {
         lastSyncRef.current = Date.now();
         setSyncTick((t) => t + 1);
-      });
+      }
     }, 2e3);
   }, [adopt]);
   const persist = useCallback((d) => {
     Store.saveLocal(d);
-    drivePush(d);
-  }, [drivePush]);
+    cloudPush(d);
+  }, [cloudPush]);
   const syncNow = useCallback(async () => {
     setSyncing(true);
     try {
@@ -335,6 +503,45 @@ function App() {
   const disconnectDrive = useCallback(async () => {
     await Drive.disconnect();
     setOdAccount(null);
+    setOdSyncFailed(false);
+    setSyncTick((t) => t + 1);
+  }, []);
+  const connectGoogle = useCallback(async (fromView) => {
+    setGAuthErr("");
+    try {
+      await GAuth.signIn(fromView || "settings");
+      setGAuthTick((t) => t + 1);
+      if (GDrive.enabled() && GDrive.hasScope()) await syncNow();
+    } catch (e) {
+      setGAuthErr(e && e.message || "Google sign-in failed.");
+    }
+  }, [syncNow]);
+  const signOutGoogle = useCallback(() => {
+    GAuth.signOut();
+    setGAuthErr("");
+    setGdSyncFailed(false);
+    setGdError("");
+    setGAuthTick((t) => t + 1);
+    setSyncTick((t) => t + 1);
+  }, []);
+  const connectGDrive = useCallback(async (fromView) => {
+    setGAuthErr("");
+    setGdError("");
+    try {
+      const a = await GDrive.connect(fromView || "settings");
+      setGAuthTick((t) => t + 1);
+      if (a) await syncNow();
+      else if (GAuth.live() && !GDrive.hasScope()) {
+        setGdError("Google Drive permission was not granted. Reconnect Google and allow app data access.");
+      }
+    } catch (e) {
+      setGdError(e && e.message || "Could not connect Google Drive.");
+    }
+  }, [syncNow]);
+  const disconnectGDrive = useCallback(() => {
+    GDrive.disconnect(false);
+    setGdSyncFailed(false);
+    setGdError("");
     setSyncTick((t) => t + 1);
   }, []);
   const aiOn = React.useMemo(() => Ai.enabled(), [aiKeyTick]);
@@ -528,7 +735,8 @@ function App() {
       try {
         drainWidgetOps();
         await fullSyncRef.current();
-        if (Drive.enabled()) await Drive.push(itemsRef.current);
+        if (Drive.enabled() && Drive.account()) await Drive.push(itemsRef.current);
+        if (GDrive.enabled() && GAuth.live() && GDrive.hasScope()) await GDrive.push(itemsRef.current);
       } catch {
       }
       WidgetBridge.ready();
@@ -542,7 +750,9 @@ function App() {
     persist(prev);
   }, [history, items, persist]);
   const closeTop = () => {
-    if (complCand) setComplCand(null);
+    if (shortcutsOpen) setShortcutsOpen(false);
+    else if (quickAddOpen) setQuickAddOpen(false);
+    else if (complCand) setComplCand(null);
     else if (promoteCand) setPromoteCand(null);
     else if (editCand) setEditCand(null);
     else if (procItem) closeProc();
@@ -556,21 +766,88 @@ function App() {
   };
   const closeTopRef = React.useRef(closeTop);
   closeTopRef.current = closeTop;
+  const gChordRef = React.useRef({ pending: false, timer: null });
+  const keyCtxRef = React.useRef({});
+  keyCtxRef.current = {
+    undo,
+    go: (l) => {
+      setActive(l);
+      setCtx("all");
+      setShowForm(false);
+      setNavOpen(false);
+    },
+    hasBlockingModal: !!(complCand || promoteCand || editCand || procItem || aiJob || showData || capOpen || navOpen || showForm || quickAddOpen || shortcutsOpen)
+  };
   useEffect(() => {
+    const G_CHORDS = { t: "today", i: "inbox", n: "next", c: "calendar", p: "projects", w: "waiting", s: "someday", d: "done" };
+    const clearChord = () => {
+      if (gChordRef.current.timer) {
+        clearTimeout(gChordRef.current.timer);
+        gChordRef.current.timer = null;
+      }
+      gChordRef.current.pending = false;
+    };
     const onKey = (e) => {
       if (e.key === "Escape") {
+        clearChord();
         closeTopRef.current();
         return;
       }
-      if (!((e.ctrlKey || e.metaKey) && e.key === "z" && !e.shiftKey)) return;
       const t = e.target;
-      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      e.preventDefault();
-      undo();
+      const inField = !!(t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || t.closest && t.closest("[contenteditable]")));
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !e.altKey) {
+        if (inField) return;
+        e.preventDefault();
+        keyCtxRef.current.undo();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || inField) return;
+      if (e.key === "?") {
+        clearChord();
+        e.preventDefault();
+        setShortcutsOpen((o) => !o);
+        return;
+      }
+      if (keyCtxRef.current.hasBlockingModal) {
+        clearChord();
+        return;
+      }
+      if (gChordRef.current.pending) {
+        clearChord();
+        const dest = G_CHORDS[e.key.toLowerCase()];
+        if (dest) {
+          e.preventDefault();
+          keyCtxRef.current.go(dest);
+        }
+        return;
+      }
+      if (e.key === "g" && !e.repeat) {
+        e.preventDefault();
+        clearChord();
+        gChordRef.current.pending = true;
+        gChordRef.current.timer = setTimeout(clearChord, 1e3);
+        return;
+      }
+      if (e.key === "q" && !e.repeat) {
+        e.preventDefault();
+        setQuickAddOpen(true);
+        return;
+      }
+      if (e.key === "/") {
+        e.preventDefault();
+        const el = document.querySelector("[data-search]");
+        if (el) {
+          el.focus();
+          if (el.select) el.select();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo]);
+    return () => {
+      clearChord();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
   useEffect(() => {
     window.gtdBack = () => closeTopRef.current();
     if (window.GTDDesktop && window.GTDDesktop.onCapture)
@@ -635,16 +912,35 @@ function App() {
     captureThought(capture);
     setCapture("");
   };
+  const quickCaptureSmart = () => {
+    if (!capture.trim()) return;
+    const parsed = resolveSmartTitle(capture, capDismissed);
+    const title = parsed.match ? parsed.cleanTitle : capture.trim();
+    const item = { ...mk(title), dueDate: parsed.dueDate || "", dueTime: parsed.dueDate ? parsed.dueTime || "" : "", recurrence: parsed.recurrence || "" };
+    upd({ ...items, inbox: [item, ...items.inbox] });
+    const cur = Pomo.load();
+    if (cur && cur.phase === "work") savePomo({ ...cur, marks: (cur.marks || 0) + 1 });
+    setCapture("");
+    setCapDismissed(/* @__PURE__ */ new Set());
+  };
   const formList = LISTS.includes(active) && active !== "done" ? active : "inbox";
   const addItem = () => {
-    if (!form.title.trim() || datesClash(form.startDate, form.dueDate)) return;
+    const parsed = resolveSmartTitle(form.title, formDismissed);
+    const effTitle = parsed.match ? parsed.cleanTitle : form.title.trim();
+    const effDue = formManual.dueDate ? form.dueDate : parsed.dueDate || form.dueDate;
+    const effTime = effDue ? formManual.dueTime ? form.dueTime : parsed.dueTime || form.dueTime : "";
+    const effRecRaw = formManual.recurrence ? form.recurrence : parsed.recurrence || form.recurrence;
+    const effRecP = effRecRaw.trim() ? parseRecurrence(effRecRaw) : null;
+    if (!effTitle || datesClash(form.startDate, effDue) || effRecRaw.trim() && !effRecP) return;
     const linkable = formList === "next" || formList === "waiting";
-    const linked = linkable ? linkByPrefix(form.title, items) : { title: form.title.trim(), projectId: "" };
+    const linked = linkable ? linkByPrefix(effTitle, items) : { title: effTitle, projectId: "" };
     const picked = linkable && (items.projects || []).find((p) => String(p.id) === form.projectId);
-    const item = { ...mk(linked.title), projectId: picked ? picked.id : linked.projectId, context: form.context, dueDate: form.dueDate, dueTime: form.dueDate ? form.dueTime : "", startDate: form.startDate, waitingFor: form.waitingFor, energy: formList === "next" ? form.energy : "", time: formList === "next" ? form.time : "" };
+    const item = { ...mk(linked.title), projectId: picked ? picked.id : linked.projectId, context: form.context, dueDate: effDue, dueTime: effTime, startDate: form.startDate, waitingFor: form.waitingFor, energy: formList === "next" ? form.energy : "", time: formList === "next" ? form.time : "", recurrence: effRecP ? effRecP.rule : "" };
     upd({ ...items, [formList]: [item, ...items[formList]] });
     setAdded(item.title);
     setForm({ ...EMPTY_FORM, projectId: form.projectId, context: form.context });
+    setFormManual({ dueDate: false, dueTime: false, recurrence: false });
+    setFormDismissed(/* @__PURE__ */ new Set());
   };
   const move = (from, id, to, patch = {}) => {
     const item = items[from].find((i) => i.id === id);
@@ -669,7 +965,7 @@ function App() {
   });
   const applyEdit = (list, item, patch) => {
     if (list === "projects") {
-      upd({ ...items, projects: items.projects.map((p) => p.id === item.id ? { ...p, title: patch.title, note: patch.note, dueDate: patch.dueDate, dueTime: patch.dueTime, startDate: patch.startDate } : p) });
+      upd({ ...items, projects: items.projects.map((p) => p.id === item.id ? { ...p, title: patch.title, note: patch.note, dueDate: patch.dueDate, dueTime: patch.dueTime, startDate: patch.startDate, recurrence: patch.recurrence !== void 0 ? patch.recurrence : p.recurrence || "" } : p) });
       return;
     }
     upd({ ...items, [list]: items[list].map((i) => i.id === item.id ? {
@@ -683,7 +979,8 @@ function App() {
       startDate: patch.startDate,
       waitingFor: patch.waitingFor,
       energy: patch.energy,
-      time: patch.time
+      time: patch.time,
+      recurrence: patch.recurrence !== void 0 ? patch.recurrence : i.recurrence || ""
     } : i) });
   };
   const toggleFocus = (id) => {
@@ -707,10 +1004,10 @@ function App() {
     upd(n);
   };
   const confirmComplete = (list, id, decision, nextAct) => {
-    const item = items[list].find((i) => i.id === id);
+    const item = (items[list] || []).find((i) => i.id === id);
     if (!item) return;
     const pid = item.projectId || "";
-    let n = { ...items, [list]: items[list].filter((i) => i.id !== id), done: [{ ...item, doneAt: ts(), doneFrom: list }, ...items.done] };
+    let n = completeItem(items, list, id, isoDate(/* @__PURE__ */ new Date()));
     if (decision === "next" && nextAct) n = { ...n, next: [nextAct, ...n.next] };
     if (decision === "close" && pid) {
       const p = n.projects.find((p2) => p2.id === pid);
@@ -762,6 +1059,7 @@ function App() {
     );
   };
   const [deskFloat, setDeskFloat] = useState(false);
+  keyCtxRef.current.hasBlockingModal = keyCtxRef.current.hasBlockingModal || deskFloat;
   React.useEffect(() => {
     if (window.GTDDesktop) window.GTDDesktop.onMode((m) => setDeskFloat(m === "float"));
   }, []);
@@ -769,7 +1067,7 @@ function App() {
     if (window.GTDDesktop) window.GTDDesktop.expand();
     window.focus();
   };
-  const floatComplete = (list, it) => it.projectId ? (setComplCand({ list, item: it }), showMain()) : confirmComplete(list, it.id, "later", null);
+  const floatComplete = (list, it) => it.projectId && !(it.recurrence && parseRecurrence(it.recurrence)) ? (setComplCand({ list, item: it }), showMain()) : confirmComplete(list, it.id, "later", null);
   const renderFloat = () => {
     const today = day;
     const pm = projIndex(items);
@@ -883,7 +1181,15 @@ function App() {
   const reviewDue = reviewedAt < reviewWindowStart;
   const odReady = Drive.available();
   const odOn = odReady && Drive.enabled() && !!odAccount;
-  const syncLabel = !odReady ? null : !odOn ? "Connect OneDrive" : syncing ? "Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "Offline" : syncFailed ? "Sync failed — open Settings" : lastSyncRef.current ? `Synced ${relTime(lastSyncRef.current)}` : "Connected";
+  const gdReady = GDrive.available();
+  const gdEnabled = gdReady && GDrive.enabled();
+  const gdExpired = gdEnabled && !GAuth.live();
+  const gdNoScope = gdEnabled && GAuth.live() && !GDrive.hasScope();
+  const gdOn = gdEnabled && GAuth.live() && GDrive.hasScope();
+  const anyCloudReady = odReady || gdReady;
+  const anyCloudOn = odOn || gdOn;
+  const anySyncFailed = odOn && odSyncFailed || gdOn && gdSyncFailed || gdNoScope;
+  const syncLabel = !anyCloudReady ? null : !anyCloudOn && !gdEnabled ? "Connect cloud sync" : syncing ? "Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "Offline" : anySyncFailed ? "Sync failed — open Settings" : gdExpired && !odOn ? "Reconnect Google" : lastSyncRef.current ? `Synced ${relTime(lastSyncRef.current)}` : "Connected";
   const go = (l) => {
     setActive(l);
     setCtx("all");
@@ -925,7 +1231,7 @@ function App() {
       placeholder: "New thought",
       "aria-label": "Capture to Inbox"
     }
-  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", onClick: quickCapture, "aria-label": "Add to Inbox", style: { padding: 0, flex: "0 0 44px" } }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 18 }))), /* @__PURE__ */ React.createElement("nav", null, NAV_DAY.map(navRow), /* @__PURE__ */ React.createElement("div", { className: "nav-head" }, "Tasks"), NAV_TASKS.map(navRow), /* @__PURE__ */ React.createElement("button", { className: "nav-head", "aria-expanded": moreShown, onClick: () => setMoreNav((m) => !m) }, "More ", /* @__PURE__ */ React.createElement(Ico, { n: moreShown ? "up" : "down", s: 14 })), moreShown && navMore.map(navRow)), /* @__PURE__ */ React.createElement("div", { className: "sb-foot" }, /* @__PURE__ */ React.createElement("button", { className: "nav-row", onClick: () => setShowData(true) }, /* @__PURE__ */ React.createElement(Ico, { n: "settings" }), /* @__PURE__ */ React.createElement("span", null, "Settings")), syncLabel && /* @__PURE__ */ React.createElement("button", { className: "sync-row" + (syncFailed && odOn ? " late" : ""), onClick: () => setShowData(true) }, syncLabel), /* @__PURE__ */ React.createElement("div", { className: "sync-row" }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main", ref: mainRef }, /* @__PURE__ */ React.createElement("div", { className: "main-body" + (active === "calendar" ? " roomy" : ["today", "review", "chat"].includes(active) ? "" : " narrow"), key: active, onScroll: (e) => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 4) }, /* @__PURE__ */ React.createElement("header", { className: "main-head" }, /* @__PURE__ */ React.createElement("div", { className: "titles" }, active === "today" && /* @__PURE__ */ React.createElement("small", null, (/* @__PURE__ */ new Date(day + "T12:00")).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")), /* @__PURE__ */ React.createElement("h1", null, META[active].label)), /* @__PURE__ */ React.createElement("div", { className: "tools" }, history.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: undo, title: "Undo (Ctrl+Z)", "aria-label": "Undo", className: "gbtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "undo" })), canStartPomo && ["inbox", "next", "review"].includes(active) && /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", onClick: quickCapture, "aria-label": "Add to Inbox", style: { padding: 0, flex: "0 0 44px" } }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 18 }))), /* @__PURE__ */ React.createElement("nav", null, NAV_DAY.map(navRow), /* @__PURE__ */ React.createElement("div", { className: "nav-head" }, "Tasks"), NAV_TASKS.map(navRow), /* @__PURE__ */ React.createElement("button", { className: "nav-head", "aria-expanded": moreShown, onClick: () => setMoreNav((m) => !m) }, "More ", /* @__PURE__ */ React.createElement(Ico, { n: moreShown ? "up" : "down", s: 14 })), moreShown && navMore.map(navRow)), /* @__PURE__ */ React.createElement("div", { className: "sb-foot" }, /* @__PURE__ */ React.createElement("button", { className: "nav-row", onClick: () => setShowData(true) }, /* @__PURE__ */ React.createElement(Ico, { n: "settings" }), /* @__PURE__ */ React.createElement("span", null, "Settings")), syncLabel && /* @__PURE__ */ React.createElement("button", { className: "sync-row" + (anySyncFailed || gdExpired && !odOn ? " late" : ""), onClick: () => setShowData(true) }, syncLabel), /* @__PURE__ */ React.createElement("div", { className: "sync-row" }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main", ref: mainRef }, /* @__PURE__ */ React.createElement("div", { className: "main-body" + (active === "calendar" ? " roomy" : ["today", "review", "chat"].includes(active) ? "" : " narrow"), key: active, onScroll: (e) => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 4) }, /* @__PURE__ */ React.createElement("header", { className: "main-head" }, /* @__PURE__ */ React.createElement("div", { className: "titles" }, active === "today" && /* @__PURE__ */ React.createElement("small", null, (/* @__PURE__ */ new Date(day + "T12:00")).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")), /* @__PURE__ */ React.createElement("h1", null, META[active].label)), /* @__PURE__ */ React.createElement("div", { className: "tools" }, history.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: undo, title: "Undo (Ctrl+Z)", "aria-label": "Undo", className: "gbtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "undo" })), canStartPomo && ["inbox", "next", "review"].includes(active) && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => startPomo({ id: null, title: active === "next" && ctx !== "all" ? `Batch ${ctx}` : META[active].label }),
@@ -934,13 +1240,16 @@ function App() {
       className: "gbtn"
     },
     /* @__PURE__ */ React.createElement(Ico, { n: "timer" })
-  ), window.GTDDesktop && /* @__PURE__ */ React.createElement("button", { onClick: window.GTDDesktop.float, title: "Shrink to a floating, always-on-top window", className: "gbtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "shrink", s: 18 }), " Float"), syncFailed && odOn && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowData(true), title: "The last sync with OneDrive failed. Open Settings to sign in again.", "aria-label": "Sync failed. Open Settings", className: "gbtn warn" }, /* @__PURE__ */ React.createElement(Ico, { n: "cloud" }), " !"), formList === active && active !== "inbox" && /* @__PURE__ */ React.createElement("button", { onClick: () => {
+  ), window.GTDDesktop && /* @__PURE__ */ React.createElement("button", { onClick: window.GTDDesktop.float, title: "Shrink to a floating, always-on-top window", className: "gbtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "shrink", s: 18 }), " Float"), (anySyncFailed || gdExpired && !odOn) && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowData(true), title: gdExpired && !odOn ? "Google session ended. Open Settings to reconnect." : "The last cloud sync failed. Open Settings.", "aria-label": "Sync needs attention. Open Settings", className: "gbtn warn" }, /* @__PURE__ */ React.createElement(Ico, { n: "cloud" }), " !"), formList === active && active !== "inbox" && /* @__PURE__ */ React.createElement("button", { onClick: () => {
     setAdded("");
+    setFormManual({ dueDate: false, dueTime: false, recurrence: false });
+    setFormDismissed(/* @__PURE__ */ new Set());
     setShowForm(true);
   }, className: "gbtn", "aria-label": "Add", title: "Add" }, /* @__PURE__ */ React.createElement(Ico, { n: "plus" })), /* @__PURE__ */ React.createElement("button", { className: "gbtn phone-only", onClick: () => setShowData(true), "aria-label": "Settings" }, /* @__PURE__ */ React.createElement(Ico, { n: "settings" })))), inTasks && /* @__PURE__ */ React.createElement("nav", { className: "task-tabs seg phone-only", "aria-label": "Task lists" }, NAV_TASKS.map((l) => /* @__PURE__ */ React.createElement("button", { key: l, className: active === l ? "on" : "", "aria-current": active === l ? "page" : void 0, onClick: () => go(l) }, META[l].label, l === "inbox" && counts.inbox > 0 ? " " + counts.inbox : "")), /* @__PURE__ */ React.createElement("button", { className: navMore.includes(active) ? "on" : "", "aria-expanded": navOpen, onClick: () => setNavOpen(true) }, "More")), active === "next" && /* @__PURE__ */ React.createElement("div", { className: "filter-bar" }, ["all", ...ctxs].map((c) => /* @__PURE__ */ React.createElement("button", { key: c, onClick: () => setCtx(c), "aria-pressed": ctx === c, className: "chip" + (ctx === c ? " on" : "") }, c === "all" ? "All" : c)), /* @__PURE__ */ React.createElement("select", { value: enerF, onChange: (e) => setEnerF(e.target.value), title: "Filter by energy available", "aria-label": "Energy available", className: "chip" + (enerF !== "all" ? " on" : "") }, /* @__PURE__ */ React.createElement("option", { value: "all" }, "Any energy"), ENERGIES.map((e) => /* @__PURE__ */ React.createElement("option", { key: e, value: e }, e, " energy"))), /* @__PURE__ */ React.createElement("select", { value: timeF, onChange: (e) => setTimeF(e.target.value), title: "Filter by time available", "aria-label": "Time available", className: "chip" + (timeF !== "all" ? " on" : "") }, /* @__PURE__ */ React.createElement("option", { value: "all" }, "Any time"), TIMES.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, t)))), /* @__PURE__ */ React.createElement("div", { className: active === "chat" ? "fills" : active === "calendar" ? "cal-page" : active === "today" || active === "review" ? "" : "col" }, searchable && ((items[active] || []).length > 5 || q) && /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "search",
+      "data-search": "",
       className: "in find",
       value: q,
       onChange: (e) => setQ(e.target.value),
@@ -1020,42 +1329,108 @@ function App() {
       if (active === (l === "tasks" ? "next" : l)) mainRef.current.firstChild.scrollTo({ top: 0, behavior: "smooth" });
       else go(l === "tasks" ? "next" : l);
     } }, /* @__PURE__ */ React.createElement(Ico, { n: l === "tasks" ? "next" : l, s: 24 }), /* @__PURE__ */ React.createElement("span", null, label), l === "tasks" && counts.inbox > 0 && /* @__PURE__ */ React.createElement("i", { "aria-label": counts.inbox + " in the Inbox" }));
-  })), /* @__PURE__ */ React.createElement("button", { className: "tab-add", onClick: () => setCapOpen(true), "aria-label": "Capture a thought" }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 28 }))))), navOpen && /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "More", onClose: () => setNavOpen(false) }, navMore.map(navRow)), capOpen && /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "What's on your mind?", label: "Capture", onClose: () => setCapOpen(false) }, /* @__PURE__ */ React.createElement("form", { style: { display: "flex", gap: 8 }, onSubmit: (e) => {
+  })), /* @__PURE__ */ React.createElement("button", { className: "tab-add", onClick: () => setCapOpen(true), "aria-label": "Capture a thought" }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 28 }))))), navOpen && /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "More", onClose: () => setNavOpen(false) }, navMore.map(navRow)), capOpen && /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "What's on your mind?", label: "Capture", onClose: () => setCapOpen(false) }, /* @__PURE__ */ React.createElement("form", { style: { display: "flex", gap: 8, alignItems: "flex-start" }, onSubmit: (e) => {
     e.preventDefault();
-    if (capture.trim()) quickCapture();
+    if (capture.trim()) quickCaptureSmart();
     setCapOpen(false);
-  } }, /* @__PURE__ */ React.createElement("input", { id: "cap", autoFocus: true, className: "in", value: capture, onChange: (e) => setCapture(e.target.value), placeholder: "Goes to your Inbox", "aria-label": "What's on your mind?", style: { flex: 1, minWidth: 0, height: 50 } }), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri", style: { minHeight: 50 } }, "Save"))), showForm && formList === active && /* @__PURE__ */ React.createElement(
-    Sheet,
+  } }, /* @__PURE__ */ React.createElement(
+    SmartTitleInput,
     {
-      title: "Add to " + META[active].label,
-      onClose: () => setShowForm(false),
-      action: /* @__PURE__ */ React.createElement("button", { className: "gbtn pri", onClick: addItem, disabled: !form.title.trim() }, "Add")
-    },
-    /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement(
-      "input",
+      id: "cap",
+      box: true,
+      autoFocus: true,
+      value: capture,
+      onChange: setCapture,
+      dismissed: capDismissed,
+      onDismiss: (k) => setCapDismissed((s) => {
+        const n = new Set(s);
+        n.add(k);
+        return n;
+      }),
+      onEnter: () => {
+        if (capture.trim()) quickCaptureSmart();
+        setCapOpen(false);
+      },
+      placeholder: "Goes to your Inbox",
+      ariaLabel: "What's on your mind?"
+    }
+  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri", style: { minHeight: 50 } }, "Save"))), showForm && formList === active && (() => {
+    const recTrim = form.recurrence.trim();
+    const recParsed = recTrim ? parseRecurrence(recTrim) : null;
+    const recInvalid = !!(recTrim && !recParsed);
+    return /* @__PURE__ */ React.createElement(
+      Sheet,
       {
-        autoFocus: true,
-        className: "in whole",
-        value: form.title,
-        "aria-label": "Title",
-        onChange: (e) => setForm({ ...form, title: e.target.value }),
-        onKeyDown: (e) => e.key === "Enter" && !e.nativeEvent.isComposing && addItem(),
-        placeholder: placeFor(formList)
-      }
-    )), active === "waiting" && /* @__PURE__ */ React.createElement(Field, { name: "From whom" }, /* @__PURE__ */ React.createElement("input", { className: "in", value: form.waitingFor, onChange: (e) => setForm({ ...form, waitingFor: e.target.value }), placeholder: "Person or source" }))),
-    added && /* @__PURE__ */ React.createElement("div", { className: "note-line form", role: "status", style: { paddingTop: 0 } }, "Added “", added, "”. Add another, or close."),
-    ["next", "projects", "waiting"].includes(active) && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, (active === "next" || active === "waiting") && items.projects.length > 0 && /* @__PURE__ */ React.createElement(Pick, { name: "Project", none: "None", value: form.projectId, onChange: (v) => setForm({ ...form, projectId: v }), options: items.projects.map((p) => [p.id, p.title]) }), active === "next" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Pick, { name: "Context", value: form.context, onChange: (v) => setForm({ ...form, context: v }), options: ctxs }), /* @__PURE__ */ React.createElement(Pick, { name: "Energy", none: "Any", value: form.energy, onChange: (v) => setForm({ ...form, energy: v }), options: ENERGIES }), /* @__PURE__ */ React.createElement(Pick, { name: "Time needed", none: "Not set", value: form.time, onChange: (v) => setForm({ ...form, time: v }), options: TIMES })), /* @__PURE__ */ React.createElement(
-      DateFields,
-      {
-        start: form.startDate,
-        setStart: (v) => setForm((f) => ({ ...f, startDate: v })),
-        due: form.dueDate,
-        setDue: (v) => setForm((f) => ({ ...f, dueDate: v })),
-        time: form.dueTime,
-        setTime: (v) => setForm((f) => ({ ...f, dueTime: v }))
-      }
-    ))
-  ), /* @__PURE__ */ React.createElement(
+        title: "Add to " + META[active].label,
+        onClose: () => setShowForm(false),
+        action: /* @__PURE__ */ React.createElement("button", { className: "gbtn pri", onClick: addItem, disabled: !form.title.trim() || recInvalid }, "Add")
+      },
+      /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow", style: { alignItems: "stretch" } }, /* @__PURE__ */ React.createElement(
+        SmartTitleInput,
+        {
+          autoFocus: true,
+          value: form.title,
+          ariaLabel: "Title",
+          onChange: (v) => setForm((f) => ({ ...f, title: v })),
+          dismissed: formDismissed,
+          onDismiss: (k) => setFormDismissed((s) => {
+            const n = new Set(s);
+            n.add(k);
+            return n;
+          }),
+          manual: formManual,
+          onEnter: addItem,
+          placeholder: placeFor(formList)
+        }
+      )), active === "waiting" && /* @__PURE__ */ React.createElement(Field, { name: "From whom" }, /* @__PURE__ */ React.createElement("input", { className: "in", value: form.waitingFor, onChange: (e) => setForm({ ...form, waitingFor: e.target.value }), placeholder: "Person or source" }))),
+      added && /* @__PURE__ */ React.createElement("div", { className: "note-line form", role: "status", style: { paddingTop: 0 } }, "Added “", added, "”. Add another, or close."),
+      ["next", "projects", "waiting"].includes(active) && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, (active === "next" || active === "waiting") && items.projects.length > 0 && /* @__PURE__ */ React.createElement(Pick, { name: "Project", none: "None", value: form.projectId, onChange: (v) => setForm({ ...form, projectId: v }), options: items.projects.map((p) => [p.id, p.title]) }), active === "next" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Pick, { name: "Context", value: form.context, onChange: (v) => setForm({ ...form, context: v }), options: ctxs }), /* @__PURE__ */ React.createElement(Pick, { name: "Energy", none: "Any", value: form.energy, onChange: (v) => setForm({ ...form, energy: v }), options: ENERGIES }), /* @__PURE__ */ React.createElement(Pick, { name: "Time needed", none: "Not set", value: form.time, onChange: (v) => setForm({ ...form, time: v }), options: TIMES })), /* @__PURE__ */ React.createElement(
+        DateFields,
+        {
+          start: form.startDate,
+          setStart: (v) => setForm((f) => ({ ...f, startDate: v })),
+          due: form.dueDate,
+          setDue: (v) => {
+            setFormManual((m) => ({ ...m, dueDate: true }));
+            setForm((f) => ({ ...f, dueDate: v, dueTime: v ? f.dueTime : "" }));
+          },
+          time: form.dueTime,
+          setTime: (v) => {
+            setFormManual((m) => ({ ...m, dueTime: true }));
+            setForm((f) => ({ ...f, dueTime: v }));
+          }
+        }
+      ), /* @__PURE__ */ React.createElement(Field, { name: "Repeat", hint: recInvalid ? /* @__PURE__ */ React.createElement("span", { role: "alert", className: "late" }, "Unrecognized rule") : recParsed ? recParsed.rule : null }, /* @__PURE__ */ React.createElement(
+        "input",
+        {
+          className: "in",
+          "aria-label": "Recurrence",
+          value: form.recurrence,
+          placeholder: "every weekday, every! 3 days",
+          onChange: (e) => {
+            setFormManual((m) => ({ ...m, recurrence: true }));
+            setForm((f) => ({ ...f, recurrence: e.target.value }));
+          }
+        }
+      ), form.recurrence && /* @__PURE__ */ React.createElement("button", { type: "button", className: "ibtn", onClick: () => {
+        setFormManual((m) => ({ ...m, recurrence: true }));
+        setForm((f) => ({ ...f, recurrence: "" }));
+      }, title: "Clear recurrence", "aria-label": "Clear recurrence", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 16 }))))
+    );
+  })(), quickAddOpen && /* @__PURE__ */ React.createElement(
+    QuickAddSheet,
+    {
+      defaultList: formList,
+      ctxs,
+      projects: items.projects,
+      items,
+      onAdd: (dest, item) => {
+        upd({ ...items, [dest]: [item, ...items[dest] || []] });
+        setQuickAddOpen(false);
+      },
+      onClose: () => setQuickAddOpen(false)
+    }
+  ), shortcutsOpen && /* @__PURE__ */ React.createElement(ShortcutsSheet, { onClose: () => setShortcutsOpen(false) }), /* @__PURE__ */ React.createElement(
     "input",
     {
       ref: fileInputRef,
@@ -1090,10 +1465,31 @@ function App() {
         configured: !!MS_CLIENT_ID,
         account: odAccount,
         syncing,
-        lastSynced: lastSyncRef.current,
-        failed: syncFailed,
+        lastSynced: odLastSyncRef.current,
+        failed: odSyncFailed,
         onConnect: connectDrive,
         onDisconnect: disconnectDrive,
+        onSyncNow: syncNow
+      },
+      gAuth: {
+        configured: GAuth.configured(),
+        available: GAuth.available(),
+        live: GAuth.live(),
+        email: GAuth.email(),
+        err: gAuthErr,
+        onConnect: connectGoogle,
+        onSignOut: signOutGoogle
+      },
+      gdrive: {
+        ready: gdReady,
+        enabled: gdEnabled,
+        hasScope: GDrive.hasScope(),
+        syncing,
+        lastSynced: gdLastSyncRef.current,
+        failed: gdSyncFailed,
+        error: gdError,
+        onConnect: connectGDrive,
+        onDisconnect: disconnectGDrive,
         onSyncNow: syncNow
       },
       google,
@@ -1359,22 +1755,26 @@ function PhoneCalendarCard({ items }) {
   const time = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return /* @__PURE__ */ React.createElement("section", null, /* @__PURE__ */ React.createElement("h2", null, today.length || !list.length ? "Coming up" : "Tomorrow"), /* @__PURE__ */ React.createElement("div", { className: "panel agenda" }, !list.length && /* @__PURE__ */ React.createElement("div", { className: "meta" }, "Nothing else on your calendar."), list.map((e, k) => /* @__PURE__ */ React.createElement("div", { key: k, className: !e.allDay && e.begin <= Date.now() ? "on" : "" }, /* @__PURE__ */ React.createElement("span", null, e.allDay ? "All day" : time(e.begin) + "–" + time(e.end)), /* @__PURE__ */ React.createElement("span", null, e.title || "(No title)"))), all.length > 5 && /* @__PURE__ */ React.createElement("div", { className: "meta" }, "+", all.length - 5, " more")));
 }
-function useGoogle(items, synced) {
+function useGoogle(items, synced, authTick, onAuthChange) {
   const on = GCal.available() && !LAUNCH.headless;
   const [copy, setCopy] = useState(() => on ? GCal.cached() : null);
-  const [err, setErr] = useState(GCAL_BACK.err);
+  const [err, setErr] = useState(GOOGLE_BACK.err);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(0);
   const [pushes, setPushes] = useState(() => GCal.pushes());
   const latest = React.useRef(items);
   latest.current = items;
+  const onAuthRef = React.useRef(onAuthChange);
+  onAuthRef.current = onAuthChange;
   const read = useCallback(async (ask, view) => {
     setBusy(true);
     try {
       setCopy(await GCal.refresh(ask, view));
       setErr("");
+      if (ask && onAuthRef.current) onAuthRef.current();
     } catch (e) {
       setErr(e.message);
+      if (onAuthRef.current) onAuthRef.current();
     }
     setBusy(false);
   }, []);
@@ -1386,12 +1786,19 @@ function useGoogle(items, synced) {
     }, 6e5);
     return () => clearInterval(id);
   }, []);
+  useEffect(() => {
+    if (!on || !authTick) return;
+    if (GCal.live() && GCal.cached()) read(false);
+  }, [authTick]);
   const lists = items ? DATED.map((l) => items[l]) : [];
   useEffect(() => {
     if (!on || !items || !synced || !copy || !GCal.canWrite() || !pushes) return;
-    const id = setTimeout(() => GCal.push(latest.current).then(() => setSent(Date.now()), (e) => setErr("Your tasks didn't reach Google: " + e.message)), 3e3);
+    const id = setTimeout(() => GCal.push(latest.current).then(() => setSent(Date.now()), (e) => {
+      setErr("Your tasks didn't reach Google: " + e.message);
+      if (onAuthRef.current) onAuthRef.current();
+    }), 3e3);
     return () => clearTimeout(id);
-  }, [...lists, synced, pushes, copy && copy.at]);
+  }, [...lists, synced, pushes, copy && copy.at, authTick]);
   return {
     on,
     copy,
@@ -1412,6 +1819,7 @@ function useGoogle(items, synced) {
       setCopy(null);
       setErr("");
       setSent(0);
+      if (onAuthRef.current) onAuthRef.current();
     }
   };
 }
@@ -1434,11 +1842,23 @@ function GoogleDay({ google: g, brief, onMore }) {
   if (brief) return /* @__PURE__ */ React.createElement("div", { className: "gbrief" }, /* @__PURE__ */ React.createElement(Ico, { n: "calendar", s: 18 }), /* @__PURE__ */ React.createElement("b", null, line), rows[1] && /* @__PURE__ */ React.createElement("span", { className: "meta" }, "then ", rows[1].gap ? "free " + fmtSpan(rows[1].e - rows[1].s) : rows[1].title));
   return /* @__PURE__ */ React.createElement("section", { "aria-label": "Google Calendar", className: "gday" }, /* @__PURE__ */ React.createElement("div", { className: "panel agenda short" }, /* @__PURE__ */ React.createElement("strong", null, line), whole.map((v, k) => /* @__PURE__ */ React.createElement("div", { key: "d" + k }, /* @__PURE__ */ React.createElement("span", null, "All day"), /* @__PURE__ */ React.createElement("span", { title: v.title }, v.title))), rows.slice(from, from + 5).map((r, k) => /* @__PURE__ */ React.createElement("div", { key: k, className: r.gap ? "free" : r.s <= now ? "on" : void 0 }, /* @__PURE__ */ React.createElement("span", null, r.s <= now ? "Now" : clock24(r.s)), /* @__PURE__ */ React.createElement("span", { title: r.title }, r.gap ? "Free" : r.title), /* @__PURE__ */ React.createElement("span", null, fmtSpan(r.e - r.s)))), /* @__PURE__ */ React.createElement("button", { className: "link", onClick: onMore }, rows.length > from + 5 ? `+${rows.length - from - 5} more today` : "Open Calendar")), (g.err || g.busy || now - g.copy.at > 36e5) && /* @__PURE__ */ React.createElement(GoogleFoot, { google: g, view: "today" }));
 }
-function GoogleSettings({ google: g, view }) {
-  if (!GCal.configured() || window.AndroidWidget) return null;
-  if (!g.on) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Google Calendar"), /* @__PURE__ */ React.createElement("div", { className: "callout" }, "Update the Windows app to connect Google Calendar: pull the repo, then close Cadence and open it again."));
-  const out = !g.pushes ? "Off on this device" : g.live && !g.canWrite ? "Google's page was left without this permission. Disconnect, then connect again to give it." : !g.synced ? "Waits for OneDrive to sync first, so every device sends the same tasks" : !g.live ? "Goes out the next time you refresh" : g.sent ? "Up to date" : "Sending…";
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Google Calendar"), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, !g.copy ? /* @__PURE__ */ React.createElement(
+function GoogleSettings({ google: g, gAuth, gdrive: gd, view }) {
+  if (!GAuth.configured() || window.AndroidWidget) return null;
+  if (!g.on) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Google"), /* @__PURE__ */ React.createElement("div", { className: "callout" }, "Update the Windows app to connect Google: pull the repo, then close Cadence and open it again."));
+  const auth = gAuth || {};
+  const drv = gd || {};
+  const out = !g.pushes ? "Off on this device" : g.live && !g.canWrite ? "Google's page was left without this permission. Disconnect, then connect again to give it." : !g.synced ? "Waits for OneDrive or Google Drive to sync first, so every device sends the same tasks" : !g.live ? "Goes out the next time you refresh" : g.sent ? "Up to date" : "Sending…";
+  const drvStatus = drv.syncing ? "Syncing…" : !auth.live ? "Session ended — reconnect Google to sync" : !drv.hasScope ? "Missing Google Drive permission" : drv.failed ? "Sync failed" : drv.lastSynced ? `Last synced ${relTime(drv.lastSynced)}` : "Connected";
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Google"), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, !auth.live && !auth.email && !drv.enabled && !g.copy ? /* @__PURE__ */ React.createElement(
+    Choice,
+    {
+      icon: "person",
+      title: g.busy ? "Waiting for Google…" : "Sign in with Google",
+      disabled: g.busy,
+      onClick: () => auth.onConnect("settings"),
+      sub: "One Gmail sign-in for Google Drive sync and Google Calendar"
+    }
+  ) : /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "Google account", /* @__PURE__ */ React.createElement("small", { style: { wordBreak: "break-all" } }, auth.live ? auth.email || "Signed in" : auth.email ? `${auth.email} · Session ended` : "Not signed in")), !auth.live ? /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri btn-sm", disabled: g.busy, onClick: () => auth.onConnect("settings") }, auth.email ? "Reconnect" : "Sign in") : /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost btn-sm", onClick: auth.onSignOut }, "Sign out"))), auth.err && /* @__PURE__ */ React.createElement("div", { className: "note-line form late", role: "alert" }, auth.err), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, !drv.enabled ? /* @__PURE__ */ React.createElement(Choice, { icon: "cloud", title: "Connect Google Drive", sub: "Sync tasks and archive to your Google Drive app folder, alongside or instead of OneDrive.", onClick: () => drv.onConnect("settings") }) : /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "Google Drive sync", /* @__PURE__ */ React.createElement("small", { className: drv.failed || auth.live && !drv.hasScope ? "late" : void 0 }, drvStatus)), auth.live && drv.hasScope ? /* @__PURE__ */ React.createElement("button", { onClick: drv.onSyncNow, disabled: drv.syncing, className: "btn btn-ghost btn-sm" }, drv.syncing ? "Syncing…" : "Sync now") : /* @__PURE__ */ React.createElement("button", { onClick: () => drv.onConnect("settings"), disabled: drv.syncing, className: "btn btn-pri btn-sm" }, "Reconnect"), /* @__PURE__ */ React.createElement("button", { onClick: drv.onDisconnect, className: "btn btn-red btn-sm" }, "Disconnect"))), drv.error && /* @__PURE__ */ React.createElement("div", { className: "note-line form late", role: "alert" }, drv.error), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, !g.copy ? /* @__PURE__ */ React.createElement(
     Choice,
     {
       icon: "calendar",
@@ -1447,7 +1867,7 @@ function GoogleSettings({ google: g, view }) {
       onClick: () => g.refresh(view),
       sub: "Shows your events here, and your dated tasks in a separate Google calendar named Cadence"
     }
-  ) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "Your events", /* @__PURE__ */ React.createElement("small", null, g.busy ? "Reading…" : "Read " + relTime(g.copy.at))), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost btn-sm", disabled: g.busy, onClick: () => g.refresh(view) }, "Refresh"), /* @__PURE__ */ React.createElement("button", { className: "btn btn-red btn-sm", onClick: g.forget }, "Disconnect")), /* @__PURE__ */ React.createElement(Field, { name: "Dated tasks in Google", hint: out }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", role: "switch", className: "sw", checked: g.pushes, onChange: (e) => g.setPushes(e.target.checked) })))), g.err && /* @__PURE__ */ React.createElement("div", { className: "note-line form late", role: "alert" }, g.err), g.copy && g.copy.missed.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "note-line form" }, "Couldn't read: ", g.copy.missed.join(", "), "."), /* @__PURE__ */ React.createElement("div", { className: "note-line form" }, "Your own calendars are only read, and that copy stays on this device. The Cadence calendar is one way: change a task here, not there. Google gives access for an hour at a time, then asks for a click on Refresh."));
+  ) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "Your events", /* @__PURE__ */ React.createElement("small", null, g.busy ? "Reading…" : "Read " + relTime(g.copy.at))), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost btn-sm", disabled: g.busy, onClick: () => g.refresh(view) }, "Refresh"), /* @__PURE__ */ React.createElement("button", { className: "btn btn-red btn-sm", onClick: g.forget }, "Disconnect")), /* @__PURE__ */ React.createElement(Field, { name: "Dated tasks in Google", hint: out }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", role: "switch", className: "sw", checked: g.pushes, onChange: (e) => g.setPushes(e.target.checked) })))), g.err && /* @__PURE__ */ React.createElement("div", { className: "note-line form late", role: "alert" }, g.err), g.copy && g.copy.missed.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "note-line form" }, "Couldn't read: ", g.copy.missed.join(", "), "."), /* @__PURE__ */ React.createElement("div", { className: "note-line form" }, "Your own calendars are only read, and that copy stays on this device. The Cadence calendar is one way: change a task here, not there. Google gives access for an hour at a time, then asks for a click on Reconnect or Refresh."));
 }
 function PomoBar({ pomo, config, compact, onStop, onBreak, onSkip, onNext, onCapture }) {
   const [, setNow] = useState(0);
@@ -1534,6 +1954,7 @@ function ItemTags({ item, ov, wait, pname }) {
   const age = wait ? waitDays(item, Date.now()) : 0, n = pomoTotal(item);
   const bits = [
     item.dueDate && /* @__PURE__ */ React.createElement("span", { key: "d", className: ov ? "late" : "" }, ov ? "Overdue, " : "Due ", dayText(item.dueDate), item.dueTime ? " " + item.dueTime : ""),
+    item.recurrence && /* @__PURE__ */ React.createElement("span", { key: "r", className: "rec-badge", title: "Repeats: " + item.recurrence }, /* @__PURE__ */ React.createElement(Ico, { n: "repeat", s: 13 }), item.recurrence),
     pname,
     item.context && item.context !== "@anywhere" && item.context,
     item.waitingFor && "from " + item.waitingFor,
@@ -1580,7 +2001,7 @@ function FloatToday({ items, todayISO, pnameOf, canUndo, onUndo, onOpen, onCompl
     const foc = i._list === "next" && i.focusDate === todayISO;
     const late = i.dueDate && i.dueDate < todayISO && i._list !== "done";
     const pname = pnameOf(i);
-    return /* @__PURE__ */ React.createElement("div", { key: i.id, className: "f-row" }, (i._list === "next" || i._list === "waiting") && /* @__PURE__ */ React.createElement("button", { onClick: () => onComplete(i._list, i), title: "Mark done", "aria-label": "Mark done: " + i.title, className: "tick" }), /* @__PURE__ */ React.createElement("button", { className: "t" + (late ? " late" : ""), onClick: () => onOpen(i._list), title: (pname ? pname + " · " : "") + i.title + " (open in the main window)" }, i.title), i.dueDate && /* @__PURE__ */ React.createElement("small", { className: late ? "late" : "" }, dueLabel(i.dueDate, i.dueTime)), pomoTotal(i) > 0 && /* @__PURE__ */ React.createElement("small", { title: "Pomodoros so far" }, "×", pomoTotal(i)), i._list === "next" && onStartPomo && /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => onStartPomo(i), title: "Start a pomodoro", "aria-label": "Start a pomodoro: " + i.title }, /* @__PURE__ */ React.createElement(Ico, { n: "timer", s: 16 })), i._list === "next" && /* @__PURE__ */ React.createElement("button", { className: "ibtn star" + (foc ? " on" : ""), onClick: () => onToggleFocus(i.id), title: foc ? "Unfocus" : "Focus for today", "aria-label": (foc ? "Unfocus: " : "Focus for today: ") + i.title }, /* @__PURE__ */ React.createElement(Ico, { n: "star", s: 16, fill: foc })));
+    return /* @__PURE__ */ React.createElement("div", { key: i.id, className: "f-row" }, (i._list === "next" || i._list === "waiting") && /* @__PURE__ */ React.createElement("button", { onClick: () => onComplete(i._list, i), title: "Mark done", "aria-label": "Mark done: " + i.title, className: "tick" }), /* @__PURE__ */ React.createElement("button", { className: "t" + (late ? " late" : ""), onClick: () => onOpen(i._list), title: (pname ? pname + " · " : "") + i.title + " (open in the main window)" }, i.title), i.dueDate && /* @__PURE__ */ React.createElement("small", { className: late ? "late" : "" }, dueLabel(i.dueDate, i.dueTime)), i.recurrence && /* @__PURE__ */ React.createElement("small", { className: "rec-badge", title: "Repeats: " + i.recurrence }, /* @__PURE__ */ React.createElement(Ico, { n: "repeat", s: 11 })), pomoTotal(i) > 0 && /* @__PURE__ */ React.createElement("small", { title: "Pomodoros so far" }, "×", pomoTotal(i)), i._list === "next" && onStartPomo && /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => onStartPomo(i), title: "Start a pomodoro", "aria-label": "Start a pomodoro: " + i.title }, /* @__PURE__ */ React.createElement(Ico, { n: "timer", s: 16 })), i._list === "next" && /* @__PURE__ */ React.createElement("button", { className: "ibtn star" + (foc ? " on" : ""), onClick: () => onToggleFocus(i.id), title: foc ? "Unfocus" : "Focus for today", "aria-label": (foc ? "Unfocus: " : "Focus for today: ") + i.title }, /* @__PURE__ */ React.createElement(Ico, { n: "star", s: 16, fill: foc })));
   })));
 }
 function FloatProcess({ item, total, inbox, onSorted }) {
@@ -1691,7 +2112,7 @@ function CalendarView({ compact, google: g, items, pnameOf, onComplete, onGoto, 
     );
   })), !compact && usual.size > 0 && /* @__PURE__ */ React.createElement("div", { className: "meta cal-note" }, "Events that repeat on most days are left out here. Pick a day to see them all.")), /* @__PURE__ */ React.createElement("section", { className: "cal-day" }, /* @__PURE__ */ React.createElement("h2", null, selected === todayISO ? "Today, " : "", (/* @__PURE__ */ new Date(selected + "T00:00")).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")), selItems.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "note-line", style: { paddingTop: 0 } }, selEvents.length ? "No tasks." : "Nothing scheduled.") : /* @__PURE__ */ React.createElement("div", { className: "panel" }, selItems.map((i) => {
     const isStart = i._kind === "start", bits = [isStart ? "Starts" : i.dueTime, META[i._list].label, pnameOf(i), i.context && i.context !== "@anywhere" && i.context, i.waitingFor && "from " + i.waitingFor].filter(Boolean);
-    return /* @__PURE__ */ React.createElement("div", { key: i.id + i._kind, className: "row" }, i._list !== "projects" ? /* @__PURE__ */ React.createElement("button", { className: "tick", onClick: () => onComplete(i._list, { ...i }), title: "Mark done", "aria-label": "Mark done: " + i.title }) : /* @__PURE__ */ React.createElement("span", { className: "tick", style: { cursor: "default", color: "var(--accent)" } }, /* @__PURE__ */ React.createElement(Ico, { n: "projects" })), /* @__PURE__ */ React.createElement("button", { className: "row-main", onClick: () => onEdit(i._list, i), title: "Edit" }, /* @__PURE__ */ React.createElement("span", { className: "item-title" }, i.title), /* @__PURE__ */ React.createElement("span", { className: "meta" }, mark(i, selected) === "od" && /* @__PURE__ */ React.createElement("span", { className: "late" }, "Overdue · "), bits.join(" · "))), /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => onGoto(i._list), title: "Open " + META[i._list].label, "aria-label": "Open " + META[i._list].label }, /* @__PURE__ */ React.createElement(Ico, { n: "open" })));
+    return /* @__PURE__ */ React.createElement("div", { key: i.id + i._kind, className: "row" }, i._list !== "projects" ? /* @__PURE__ */ React.createElement("button", { className: "tick", onClick: () => onComplete(i._list, { ...i }), title: "Mark done", "aria-label": "Mark done: " + i.title }) : /* @__PURE__ */ React.createElement("span", { className: "tick", style: { cursor: "default", color: "var(--accent)" } }, /* @__PURE__ */ React.createElement(Ico, { n: "projects" })), /* @__PURE__ */ React.createElement("button", { className: "row-main", onClick: () => onEdit(i._list, i), title: "Edit" }, /* @__PURE__ */ React.createElement("span", { className: "item-title" }, i.title), /* @__PURE__ */ React.createElement("span", { className: "meta" }, mark(i, selected) === "od" && /* @__PURE__ */ React.createElement("span", { className: "late" }, "Overdue · "), bits.join(" · "), i.recurrence && /* @__PURE__ */ React.createElement(React.Fragment, null, bits.length > 0 && " · ", /* @__PURE__ */ React.createElement("span", { className: "rec-badge", title: "Repeats: " + i.recurrence }, /* @__PURE__ */ React.createElement(Ico, { n: "repeat", s: 13 }), i.recurrence)))), /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => onGoto(i._list), title: "Open " + META[i._list].label, "aria-label": "Open " + META[i._list].label }, /* @__PURE__ */ React.createElement(Ico, { n: "open" })));
   })), selEvents.length > 0 && !compact && /* @__PURE__ */ React.createElement(DayGrid, { key: selected, iso: selected, events: selEvents }), selEvents.length > 0 && compact && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", { style: { marginTop: 22 } }, "Google Calendar"), /* @__PURE__ */ React.createElement("div", { className: "panel agenda" }, selEvents.map((v, k) => {
     const from = isoDate(v.s) < selected ? "…" : clock24(v.s), to = isoDate(v.e - 1) > selected ? "…" : clock24(v.e);
     return /* @__PURE__ */ React.createElement("div", { key: k, className: !v.allDay && !v.free && v.s <= Date.now() && v.e > Date.now() ? "on" : void 0 }, /* @__PURE__ */ React.createElement("span", null, v.allDay ? "All day" : from + "–" + to), /* @__PURE__ */ React.createElement("span", { title: v.title }, v.title));
@@ -1796,7 +2217,9 @@ function WeeklyReview({ items, todayISO, reviewedAt, daysSinceReview, reviewDay,
   }))))), /* @__PURE__ */ React.createElement("button", { onClick: finish, className: "btn wide " + (pct === 100 ? "btn-ok" : "btn-pri") }, pct === 100 ? "Finish weekly review" : "Finish anyway"), onSetReviewDay && /* @__PURE__ */ React.createElement("div", { className: "panel form", style: { marginTop: 18 } }, /* @__PURE__ */ React.createElement(Pick, { name: "Review day", value: reviewDay, onChange: (v) => onSetReviewDay(Number(v)), options: WD.map((d, i) => [i, d]) })), /* @__PURE__ */ React.createElement("div", { className: "note-line", style: { paddingTop: 0 } }, "You get a reminder from this day each week until the review is finished."));
 }
 function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
-  const [phase, setPhase] = useState(pname ? "decide" : "simple");
+  const rec = item.recurrence ? parseRecurrence(item.recurrence) : null;
+  const rollDue = rec ? nextRecurrenceDate(item.recurrence, item.dueDate, isoDate(/* @__PURE__ */ new Date())) : "";
+  const [phase, setPhase] = useState(pname && !rec ? "decide" : "simple");
   const [nextTitle, setNextTitle] = useState("");
   const [nextCtx, setNextCtx] = useState(item.context || "@anywhere");
   const [nextDue, setNextDue] = useState("");
@@ -1808,7 +2231,7 @@ function CompleteModal({ item, list, pname, ctxs, onConfirm, onClose }) {
     if (waitingFor.trim()) onConfirm("waiting", { waitingFor: waitingFor.trim() });
   };
   const back = () => setPhase("decide");
-  if (phase === "simple") return /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "Mark as done?", onClose }, /* @__PURE__ */ React.createElement("div", { className: "quote" }, item.title), /* @__PURE__ */ React.createElement("button", { onClick: () => onConfirm("later", null), className: "btn btn-pri wide" }, "Done"));
+  if (phase === "simple") return /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "Mark as done?", onClose }, /* @__PURE__ */ React.createElement("div", { className: "quote" }, item.title, rec && rollDue && /* @__PURE__ */ React.createElement("span", { className: "meta", style: { fontWeight: 400, marginTop: 6 } }, "Repeats (", rec.rule, ") · next due ", dayText(rollDue))), /* @__PURE__ */ React.createElement("button", { onClick: () => onConfirm("later", null), className: "btn btn-pri wide" }, "Done"));
   if (phase === "decide") return /* @__PURE__ */ React.createElement(Sheet, { title: "Done. What's next?", onClose }, /* @__PURE__ */ React.createElement("div", { className: "quote", style: { fontSize: 17, paddingBottom: 14 } }, item.title, /* @__PURE__ */ React.createElement("span", { className: "meta", style: { fontWeight: 400 } }, pname)), /* @__PURE__ */ React.createElement("div", { className: "panel" }, /* @__PURE__ */ React.createElement(Choice, { icon: "next", title: "Define the next action now", sub: "Keeps the project moving", onClick: () => setPhase("define") }), /* @__PURE__ */ React.createElement(Choice, { icon: "waiting", tone: "now", title: "Waiting for someone", sub: "The next step is theirs", onClick: () => setPhase("waiting") }), /* @__PURE__ */ React.createElement(Choice, { icon: "review", title: "Decide at the next weekly review", sub: "The project shows as stalled until then", onClick: () => onConfirm("later", null) }), /* @__PURE__ */ React.createElement(Choice, { icon: "someday", tone: "off", title: "Move to Someday/Maybe", sub: "Its other next actions are parked with it", onClick: () => onConfirm("someday", null) }), /* @__PURE__ */ React.createElement(Choice, { icon: "done", tone: "ok", title: "The project is complete", sub: "Close it: the outcome is achieved", onClick: () => onConfirm("close", null) })));
   if (phase === "define") return /* @__PURE__ */ React.createElement(Sheet, { title: "Next action", onClose, onBack: back, action: /* @__PURE__ */ React.createElement("button", { className: "gbtn pri", onClick: addNext, disabled: !nextTitle.trim() }, "Add") }, /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement(
     "input",
@@ -2100,11 +2523,15 @@ function EditModal({ item, list, ctxs, projects, onConfirm, onClose }) {
   const [dueDate, setDueDate] = useState(item.dueDate || "");
   const [dueTime, setDueTime] = useState(item.dueTime || "");
   const [startDate, setStartDate] = useState(item.startDate || "");
+  const [recurrence, setRecurrence] = useState(item.recurrence || "");
   const [waitingFor, setWaitingFor] = useState(item.waitingFor || "");
   const [energy, setEnergy] = useState(item.energy || "");
   const [time, setTime] = useState(item.time || "");
   const [note, setNote] = useState(item.note || "");
-  const can = title.trim() && !datesClash(startDate, dueDate);
+  const recTrim = recurrence.trim();
+  const recParsed = recTrim ? parseRecurrence(recTrim) : null;
+  const recInvalid = !!(recTrim && !recParsed);
+  const can = title.trim() && !datesClash(startDate, dueDate) && !recInvalid;
   const showCtx = list === "next";
   const showWait = list === "waiting";
   const showProj = list === "next" || list === "waiting";
@@ -2115,7 +2542,7 @@ function EditModal({ item, list, ctxs, projects, onConfirm, onClose }) {
     return hit ? hit.id : item.projectId;
   };
   const confirm = () => {
-    if (can) onConfirm({ title: title.trim(), note: note.trim(), projectId: resolvePid(), context, dueDate, dueTime: dueDate ? dueTime : "", startDate, waitingFor: waitingFor.trim(), energy, time });
+    if (can) onConfirm({ title: title.trim(), note: note.trim(), projectId: resolvePid(), context, dueDate, dueTime: dueDate ? dueTime : "", startDate, recurrence: recParsed ? recParsed.rule : "", waitingFor: waitingFor.trim(), energy, time });
   };
   return /* @__PURE__ */ React.createElement(Sheet, { title: "Edit " + (META[list]?.label || "item"), onClose, action: /* @__PURE__ */ React.createElement("button", { className: "gbtn pri", onClick: confirm, disabled: !can }, "Save") }, /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement(
     "input",
@@ -2131,7 +2558,119 @@ function EditModal({ item, list, ctxs, projects, onConfirm, onClose }) {
   )), /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("textarea", { className: "in whole", rows: list === "reference" ? 6 : 3, style: { resize: "vertical", borderRadius: 0 }, placeholder: "Note: details, links, what was agreed", "aria-label": "Note", value: note, onChange: (e) => setNote(e.target.value) }))), showWait && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Field, { name: "Waiting for whom?" }, /* @__PURE__ */ React.createElement("input", { className: "in", value: waitingFor, placeholder: "Person or source", onChange: (e) => setWaitingFor(e.target.value) }))), (showProj || showCtx) && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, showProj && /* @__PURE__ */ React.createElement(Pick, { name: "Project", none: "None", value: projectId, onChange: setProjectId, options: [
     ...(projects || []).map((p) => [p.id, p.title]),
     ...projectId && !(projects || []).some((p) => String(p.id) === String(projectId)) ? [[projectId, "(current link)"]] : []
-  ] }), showCtx && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Pick, { name: "Context", value: context, onChange: setContext, options: ctxs }), /* @__PURE__ */ React.createElement(Pick, { name: "Energy", none: "Not set", value: energy, onChange: setEnergy, options: ENERGIES }), /* @__PURE__ */ React.createElement(Pick, { name: "Time needed", none: "Not set", value: time, onChange: setTime, options: TIMES }))), showDue && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(DateFields, { start: startDate, setStart: setStartDate, due: dueDate, setDue: setDueDate, time: dueTime, setTime: setDueTime })));
+  ] }), showCtx && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Pick, { name: "Context", value: context, onChange: setContext, options: ctxs }), /* @__PURE__ */ React.createElement(Pick, { name: "Energy", none: "Not set", value: energy, onChange: setEnergy, options: ENERGIES }), /* @__PURE__ */ React.createElement(Pick, { name: "Time needed", none: "Not set", value: time, onChange: setTime, options: TIMES }))), showDue && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(DateFields, { start: startDate, setStart: setStartDate, due: dueDate, setDue: setDueDate, time: dueTime, setTime: setDueTime }), /* @__PURE__ */ React.createElement(Field, { name: "Repeat", hint: recInvalid ? /* @__PURE__ */ React.createElement("span", { role: "alert", className: "late" }, "Unrecognized rule") : recParsed ? recParsed.rule : null }, /* @__PURE__ */ React.createElement("input", { className: "in", "aria-label": "Recurrence", value: recurrence, placeholder: "every weekday, every! 3 days", onChange: (e) => setRecurrence(e.target.value) }), recurrence && /* @__PURE__ */ React.createElement("button", { type: "button", className: "ibtn", onClick: () => setRecurrence(""), title: "Clear recurrence", "aria-label": "Clear recurrence", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 16 })))));
+}
+function QuickAddSheet({ defaultList, ctxs, projects, items, onAdd, onClose }) {
+  const [dest, setDest] = useState(LISTS.includes(defaultList) && defaultList !== "done" ? defaultList : "inbox");
+  const [title, setTitle] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [context, setContext] = useState("@anywhere");
+  const [dueDate, setDueDate] = useState("");
+  const [dueTime, setDueTime] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [recurrence, setRecurrence] = useState("");
+  const [waitingFor, setWaitingFor] = useState("");
+  const [manual, setManual] = useState({ dueDate: false, dueTime: false, recurrence: false });
+  const [dismissed, setDismissed] = useState(() => /* @__PURE__ */ new Set());
+  const parsed = resolveSmartTitle(title, dismissed);
+  const effTitle = parsed.match ? parsed.cleanTitle : title.trim();
+  const effDue = manual.dueDate ? dueDate : parsed.dueDate || dueDate;
+  const effTime = effDue ? manual.dueTime ? dueTime : parsed.dueTime || dueTime : "";
+  const effRecRaw = manual.recurrence ? recurrence : parsed.recurrence || recurrence;
+  const effRecP = effRecRaw.trim() ? parseRecurrence(effRecRaw) : null;
+  const recInvalid = !!(recurrence.trim() && !parseRecurrence(recurrence.trim()));
+  const can = !!effTitle && !datesClash(startDate, effDue) && !recInvalid;
+  const submit = () => {
+    if (!can) return;
+    const linkable = dest === "next" || dest === "waiting";
+    const linked = linkable ? linkByPrefix(effTitle, items) : { title: effTitle, projectId: "" };
+    const picked = linkable && (projects || []).find((p) => String(p.id) === String(projectId));
+    const item = {
+      ...mk(linked.title),
+      projectId: picked ? picked.id : linked.projectId,
+      context: dest === "next" ? context : "@anywhere",
+      dueDate: effDue,
+      dueTime: effTime,
+      startDate,
+      waitingFor: dest === "waiting" ? waitingFor.trim() : "",
+      recurrence: effRecP ? effRecP.rule : ""
+    };
+    onAdd(dest, item);
+  };
+  const destOptions = ["inbox", "next", "waiting", "projects", "someday", "reference"].map((l) => [l, META[l].label]);
+  const showProj = dest === "next" || dest === "waiting";
+  const showDates = dest !== "reference";
+  return /* @__PURE__ */ React.createElement(Sheet, { title: "Quick add", onClose, action: /* @__PURE__ */ React.createElement("button", { className: "gbtn pri", onClick: submit, disabled: !can }, "Add") }, /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow", style: { alignItems: "stretch" } }, /* @__PURE__ */ React.createElement(
+    SmartTitleInput,
+    {
+      autoFocus: true,
+      value: title,
+      onChange: setTitle,
+      dismissed,
+      onDismiss: (k) => setDismissed((s) => {
+        const n = new Set(s);
+        n.add(k);
+        return n;
+      }),
+      manual,
+      onEnter: submit,
+      placeholder: "Task title — try “tomorrow 3pm” or “every weekday”",
+      ariaLabel: "Task title"
+    }
+  )), /* @__PURE__ */ React.createElement(Pick, { name: "List", value: dest, onChange: setDest, options: destOptions }), dest === "waiting" && /* @__PURE__ */ React.createElement(Field, { name: "From whom" }, /* @__PURE__ */ React.createElement("input", { className: "in", value: waitingFor, onChange: (e) => setWaitingFor(e.target.value), placeholder: "Person or source" }))), (showProj || dest === "next" || showDates) && /* @__PURE__ */ React.createElement("div", { className: "panel form" }, showProj && (projects || []).length > 0 && /* @__PURE__ */ React.createElement(Pick, { name: "Project", none: "None", value: projectId, onChange: setProjectId, options: projects.map((p) => [p.id, p.title]) }), dest === "next" && /* @__PURE__ */ React.createElement(Pick, { name: "Context", value: context, onChange: setContext, options: ctxs }), showDates && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(
+    DateFields,
+    {
+      start: startDate,
+      setStart: setStartDate,
+      due: dueDate,
+      setDue: (v) => {
+        setManual((m) => ({ ...m, dueDate: true }));
+        setDueDate(v);
+        if (!v) setDueTime("");
+      },
+      time: dueTime,
+      setTime: (v) => {
+        setManual((m) => ({ ...m, dueTime: true }));
+        setDueTime(v);
+      }
+    }
+  ), /* @__PURE__ */ React.createElement(Field, { name: "Repeat", hint: recInvalid ? /* @__PURE__ */ React.createElement("span", { role: "alert", className: "late" }, "Unrecognized rule") : recurrence.trim() && parseRecurrence(recurrence.trim()) ? parseRecurrence(recurrence.trim()).rule : null }, /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      className: "in",
+      "aria-label": "Recurrence",
+      value: recurrence,
+      placeholder: "every weekday, every! 3 days",
+      onChange: (e) => {
+        setManual((m) => ({ ...m, recurrence: true }));
+        setRecurrence(e.target.value);
+      }
+    }
+  ), recurrence && /* @__PURE__ */ React.createElement("button", { type: "button", className: "ibtn", onClick: () => {
+    setManual((m) => ({ ...m, recurrence: true }));
+    setRecurrence("");
+  }, title: "Clear recurrence", "aria-label": "Clear recurrence", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 16 }))))));
+}
+function ShortcutsSheet({ onClose }) {
+  const rows = [
+    [["q"], "Quick add task"],
+    [["/"], "Focus search"],
+    [["?"], "Show or hide keyboard shortcuts"],
+    [["Ctrl", "Z"], "Undo last change"],
+    [["Esc"], "Close open sheet"]
+  ];
+  const navRows = [
+    [["g", "t"], "Go to Today"],
+    [["g", "i"], "Go to Inbox"],
+    [["g", "n"], "Go to Next"],
+    [["g", "c"], "Go to Calendar"],
+    [["g", "p"], "Go to Projects"],
+    [["g", "w"], "Go to Waiting"],
+    [["g", "s"], "Go to Someday"],
+    [["g", "d"], "Go to Done"]
+  ];
+  const renderRow = ([keys, desc], idx) => /* @__PURE__ */ React.createElement("div", { className: "frow", key: idx }, /* @__PURE__ */ React.createElement("span", null, desc), /* @__PURE__ */ React.createElement("span", { className: "kbd-group" }, keys.map((k, j) => /* @__PURE__ */ React.createElement(React.Fragment, { key: j }, j > 0 && /* @__PURE__ */ React.createElement("span", { className: "meta" }, keys[0] === "Ctrl" ? "+" : "then"), /* @__PURE__ */ React.createElement("kbd", { className: "kbd" }, k)))));
+  return /* @__PURE__ */ React.createElement(Sheet, { title: "Keyboard shortcuts", onClose }, /* @__PURE__ */ React.createElement("h2", null, "Actions"), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, rows.map(renderRow)), /* @__PURE__ */ React.createElement("h2", null, "Navigation"), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, navRows.map(renderRow)));
 }
 function InboxFocus({ item, total, rest, onProcess, onSkip, onPick, onEdit, onSort }) {
   return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "22px 18px 18px", marginBottom: 26 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } }, /* @__PURE__ */ React.createElement("span", { className: "meta" }, total, " to sort · captured ", fmtDate(item.created)), onEdit && /* @__PURE__ */ React.createElement("button", { onClick: onEdit, title: "Fix the wording", "aria-label": "Edit this item", className: "ibtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "edit", s: 18 }))), /* @__PURE__ */ React.createElement("div", { className: "quote", style: { textAlign: "left", fontSize: 22, padding: "10px 0 24px" } }, item.title), /* @__PURE__ */ React.createElement("button", { onClick: onProcess, className: "btn btn-pri wide" }, "Sort this"), onSkip && /* @__PURE__ */ React.createElement("button", { onClick: onSkip, className: "btn btn-ghost wide", style: { marginTop: 8 }, title: "It stays in the Inbox; the next one comes up" }, "Not now, show the next one")), onSort && /* @__PURE__ */ React.createElement("div", { className: "panel", style: { marginBottom: 26 } }, /* @__PURE__ */ React.createElement(Choice, { icon: "spark", title: "Sort them all with the Agent", sub: "It proposes, you approve", onClick: onSort })), rest && rest.length > 0 && /* @__PURE__ */ React.createElement(Fold, { title: "Also in the Inbox", count: rest.length, start: rest.length < 8 }, rest.slice().reverse().map((i) => /* @__PURE__ */ React.createElement("button", { key: i.id, className: "row choice", onClick: () => onPick(i), title: "Bring this one up" }, /* @__PURE__ */ React.createElement("span", { className: "row-main item-title" }, i.title)))));
@@ -2292,7 +2831,7 @@ function LookSettings() {
   };
   return /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Field, { name: "Reduce transparency", hint: "Solid bars on this device: easier to read, and smoother on a slow phone" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", role: "switch", className: "sw", checked: solid, onChange: (e) => set(e.target.checked) })));
 }
-function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, google, view, ai, onClose }) {
+function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, gAuth, gdrive, google, view, ai, onClose }) {
   const total = LISTS.reduce((n, l) => n + (counts[l] || 0), 0);
   const [newCtx, setNewCtx] = useState("");
   const fireAddCtx = () => {
@@ -2311,7 +2850,7 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
     setKey("");
   };
   const c = cloud || {};
-  return /* @__PURE__ */ React.createElement(Sheet, { title: "Settings", onClose }, /* @__PURE__ */ React.createElement("h2", null, "Cloud sync"), !c.configured ? /* @__PURE__ */ React.createElement("div", { className: "callout" }, "Not set up yet. Register a free Azure app, paste its ", /* @__PURE__ */ React.createElement("strong", null, "client ID"), " into ", /* @__PURE__ */ React.createElement("code", null, "MS_CLIENT_ID"), " in ", /* @__PURE__ */ React.createElement("code", null, "adapters.js"), ", then reload. See the README → “Cloud sync (OneDrive)”.") : !c.account ? /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Choice, { icon: "cloud", title: "Connect OneDrive", sub: "Sign in with your Microsoft account. Syncs every device, no server.", onClick: c.onConnect })) : /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "OneDrive", /* @__PURE__ */ React.createElement("small", { style: { wordBreak: "break-all" } }, c.account.username || "Connected")), /* @__PURE__ */ React.createElement("button", { onClick: c.onSyncNow, disabled: c.syncing, className: "btn btn-ghost btn-sm" }, c.syncing ? "Syncing…" : "Sync now")), /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, c.syncing ? /* @__PURE__ */ React.createElement("small", null, "Syncing…") : c.failed ? /* @__PURE__ */ React.createElement("small", { className: "late" }, "The last sync failed", c.lastSynced ? `, last good one ${relTime(c.lastSynced)}` : "", ". If Sync now fails too, sign in again.") : /* @__PURE__ */ React.createElement("small", null, c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet")), c.failed && !c.syncing && /* @__PURE__ */ React.createElement("button", { onClick: c.onConnect, className: "btn btn-pri btn-sm" }, "Sign in again"), /* @__PURE__ */ React.createElement("button", { onClick: c.onDisconnect, className: "btn btn-red btn-sm" }, "Disconnect"))), /* @__PURE__ */ React.createElement(GoogleSettings, { google, view }), /* @__PURE__ */ React.createElement("h2", null, "Look"), /* @__PURE__ */ React.createElement(LookSettings, null), /* @__PURE__ */ React.createElement("h2", null, "Pomodoro"), /* @__PURE__ */ React.createElement(PomoSettings, { config: pomoConfig, onChange: onPomoConfig }), /* @__PURE__ */ React.createElement("h2", null, "Contexts"), /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { className: "acts", style: { marginBottom: 12 } }, (contexts || []).map((c2) => /* @__PURE__ */ React.createElement("span", { key: c2, className: "chip", style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "default", paddingRight: c2 === "@anywhere" ? void 0 : 4 } }, c2, c2 !== "@anywhere" && /* @__PURE__ */ React.createElement("button", { onClick: () => onDelContext(c2), title: `Remove ${c2}`, "aria-label": `Remove ${c2}`, className: "ibtn", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 15 }))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement(Sheet, { title: "Settings", onClose }, /* @__PURE__ */ React.createElement("h2", null, "Cloud sync"), !c.configured ? /* @__PURE__ */ React.createElement("div", { className: "callout" }, "Not set up yet. Register a free Azure app, paste its ", /* @__PURE__ */ React.createElement("strong", null, "client ID"), " into ", /* @__PURE__ */ React.createElement("code", null, "MS_CLIENT_ID"), " in ", /* @__PURE__ */ React.createElement("code", null, "adapters.js"), ", then reload. See the README → “Cloud sync (OneDrive)”.") : !c.account ? /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Choice, { icon: "cloud", title: "Connect OneDrive", sub: "Sign in with your Microsoft account. Syncs every device, no server.", onClick: c.onConnect })) : /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "OneDrive", /* @__PURE__ */ React.createElement("small", { style: { wordBreak: "break-all" } }, c.account.username || "Connected")), /* @__PURE__ */ React.createElement("button", { onClick: c.onSyncNow, disabled: c.syncing, className: "btn btn-ghost btn-sm" }, c.syncing ? "Syncing…" : "Sync now")), /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, c.syncing ? /* @__PURE__ */ React.createElement("small", null, "Syncing…") : c.failed ? /* @__PURE__ */ React.createElement("small", { className: "late" }, "The last sync failed", c.lastSynced ? `, last good one ${relTime(c.lastSynced)}` : "", ". If Sync now fails too, sign in again.") : /* @__PURE__ */ React.createElement("small", null, c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet")), c.failed && !c.syncing && /* @__PURE__ */ React.createElement("button", { onClick: c.onConnect, className: "btn btn-pri btn-sm" }, "Sign in again"), /* @__PURE__ */ React.createElement("button", { onClick: c.onDisconnect, className: "btn btn-red btn-sm" }, "Disconnect"))), /* @__PURE__ */ React.createElement(GoogleSettings, { google, gAuth, gdrive, view }), /* @__PURE__ */ React.createElement("h2", null, "Look"), /* @__PURE__ */ React.createElement(LookSettings, null), /* @__PURE__ */ React.createElement("h2", null, "Pomodoro"), /* @__PURE__ */ React.createElement(PomoSettings, { config: pomoConfig, onChange: onPomoConfig }), /* @__PURE__ */ React.createElement("h2", null, "Contexts"), /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { className: "acts", style: { marginBottom: 12 } }, (contexts || []).map((c2) => /* @__PURE__ */ React.createElement("span", { key: c2, className: "chip", style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "default", paddingRight: c2 === "@anywhere" ? void 0 : 4 } }, c2, c2 !== "@anywhere" && /* @__PURE__ */ React.createElement("button", { onClick: () => onDelContext(c2), title: `Remove ${c2}`, "aria-label": `Remove ${c2}`, className: "ibtn", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 15 }))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       className: "in",

@@ -36,7 +36,7 @@ const META = {
 
 // ── Helpers ───────────────────────────────────────────────────
 const ts      = () => new Date().toISOString();
-const mk      = t  => ({ id: Date.now()+Math.random(), title:t.trim(), created:ts(), projectId:"", context:"@anywhere", dueDate:"", dueTime:"", startDate:"", waitingFor:"", energy:"", time:"", _updatedAt: Date.now() });
+const mk      = t  => ({ id: Date.now()+Math.random(), title:t.trim(), created:ts(), projectId:"", context:"@anywhere", dueDate:"", dueTime:"", startDate:"", waitingFor:"", energy:"", time:"", recurrence:"", _updatedAt: Date.now() });
 const exProj  = t  => { const m=(t||"").match(/^\[([^\]]+)\]/); return m?m[1]:null; };
 const fmtDate = d  => { try{ return new Date(d).toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric"}); }catch{return d||"";} };
 // "HH:MM" (24h) → "h:mm AM/PM"; blank stays blank. Optional time turns a due DATE into a
@@ -376,6 +376,429 @@ const fitsLevel = (scale, need, have) => have === "all" || !need || scale.indexO
 // Case-insensitive match on what the owner can see of an item.
 const matchesText = (i, q) => !q.trim() || [i.title, i.note, i.waitingFor, i.context].some(v => String(v||"").toLowerCase().indexOf(q.trim().toLowerCase()) >= 0);
 
+// ── Natural-language date, time & recurrence parser ───────────
+// Pure, zero-dependency, local-date math using noon timestamps to avoid DST drift.
+const _WD_MAP = { sun:0, sunday:0, mon:1, monday:1, tue:2, tues:2, tuesday:2, wed:3, wednesday:3, thu:4, thur:4, thurs:4, thursday:4, fri:5, friday:5, sat:6, saturday:6 };
+const _WD_SHORT = ["sun","mon","tue","wed","thu","fri","sat"];
+const _WD_ORDER = { 1:0, 2:1, 3:2, 4:3, 5:4, 6:5, 0:6 };
+const _WD_PAT = "(?:monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)";
+const _MON_MAP = { jan:0, january:0, feb:1, february:1, mar:2, march:2, apr:3, april:3, may:4, jun:5, june:5, jul:6, july:6, aug:7, august:7, sep:8, sept:8, september:8, oct:9, october:9, nov:10, november:10, dec:11, december:11 };
+const _MON_PAT = "(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)";
+
+const _ymdParts = iso => iso.split("-").map(Number);
+const _ymdAddDays = (iso, days) => {
+  const [y, m, d] = _ymdParts(iso);
+  return isoDate(new Date(y, m - 1, d + days, 12, 0, 0, 0));
+};
+const _ymdDiffDays = (aIso, bIso) => {
+  const [ay, am, ad] = _ymdParts(aIso);
+  const [by, bm, bd] = _ymdParts(bIso);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+};
+const _ymdDow = iso => {
+  const [y, m, d] = _ymdParts(iso);
+  return new Date(y, m - 1, d, 12, 0, 0, 0).getDay();
+};
+const _ymdAddMonths = (iso, months, targetDay) => {
+  const [y, m, d] = _ymdParts(iso);
+  const tm = y * 12 + (m - 1) + months;
+  const ny = Math.floor(tm / 12), nm = tm % 12;
+  const last = new Date(ny, nm + 1, 0, 12, 0, 0, 0).getDate();
+  const nd = targetDay === "last" ? last : Math.min(targetDay != null ? targetDay : d, last);
+  return isoDate(new Date(ny, nm, nd, 12, 0, 0, 0));
+};
+const _ymdAddYears = (iso, years) => {
+  const [y, m, d] = _ymdParts(iso);
+  const ny = y + years;
+  const last = new Date(ny, m, 0, 12, 0, 0, 0).getDate();
+  return isoDate(new Date(ny, m - 1, Math.min(d, last), 12, 0, 0, 0));
+};
+const _validYmd = (y, m, d) => {
+  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1900 || y > 2199) return false;
+  const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+};
+const _ord = n => {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return n + "th";
+  return n + ({ 1:"st", 2:"nd", 3:"rd" }[n % 10] || "th");
+};
+
+const _REC_BODY_RE = new RegExp(
+  "^(?:" +
+    "(last\\s+day(?:\\s+of\\s+(?:the\\s+)?month)?)|" +
+    "(\\d{1,2})(?:st|nd|rd|th)(?:\\s+of\\s+(?:the\\s+)?month)?|" +
+    "(\\d+)\\s+(day|week|month|year)s?|" +
+    "other\\s+(day|week|month|year)|" +
+    "(business\\s+day|weekdays?|workdays?)|" +
+    "(weekends?)|" +
+    "(daily|day)|" +
+    "(weekly|week)|" +
+    "(monthly|month)|" +
+    "(yearly|annual|annually|year)|" +
+    "(" + _WD_PAT + "(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+(?:and|&)\\s+)" + _WD_PAT + ")*)" +
+  ")$",
+  "i"
+);
+
+// Parse a Todoist-style recurrence rule into a normalized descriptor, or null.
+const parseRecurrence = raw => {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  let rel = false, body = "";
+  const mStandalone = s.match(/^(daily|weekly|monthly|yearly)$/i);
+  if (mStandalone) {
+    body = mStandalone[1].toLowerCase();
+  } else {
+    const mEvery = s.match(/^every(!)?\s+(.+)$/i);
+    if (!mEvery) return null;
+    rel = !!mEvery[1];
+    body = mEvery[2].trim();
+  }
+  const m = body.match(_REC_BODY_RE);
+  if (!m) return null;
+  const pfx = rel ? "every! " : "every ";
+  if (m[1]) return { rel, kind:"dom", interval:1, dom:"last", rule: pfx + "last day" };
+  if (m[2]) {
+    const n = parseInt(m[2], 10);
+    if (n < 1 || n > 31) return null;
+    return { rel, kind:"dom", interval:1, dom:n, rule: pfx + _ord(n) };
+  }
+  if (m[3] && m[4]) {
+    const n = parseInt(m[3], 10);
+    const unit = m[4].toLowerCase();
+    if (n < 1 || n > 999) return null;
+    return { rel, kind:unit, interval:n, rule: pfx + (n === 1 ? unit : n + " " + unit + "s") };
+  }
+  if (m[5]) {
+    const unit = m[5].toLowerCase();
+    return { rel, kind:unit, interval:2, rule: pfx + "2 " + unit + "s" };
+  }
+  if (m[6]) return { rel, kind:"weekdays", interval:1, days:[1,2,3,4,5], rule: pfx + "weekday" };
+  if (m[7]) return { rel, kind:"weekdays", interval:1, days:[0,6], rule: pfx + "weekend" };
+  if (m[8]) return { rel, kind:"day", interval:1, rule: pfx + "day" };
+  if (m[9]) return { rel, kind:"week", interval:1, rule: pfx + "week" };
+  if (m[10]) return { rel, kind:"month", interval:1, rule: pfx + "month" };
+  if (m[11]) return { rel, kind:"year", interval:1, rule: pfx + "year" };
+  if (m[12]) {
+    const names = m[12].toLowerCase().split(/\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+/).filter(Boolean);
+    const seen = new Set(), days = [];
+    for (const nm of names) {
+      const d = _WD_MAP[nm];
+      if (d === undefined) return null;
+      if (!seen.has(d)) { seen.add(d); days.push(d); }
+    }
+    if (!days.length) return null;
+    days.sort((a, b) => _WD_ORDER[a] - _WD_ORDER[b]);
+    if (days.length === 7) return { rel, kind:"day", interval:1, rule: pfx + "day" };
+    return { rel, kind:"weekdays", interval:1, days, rule: pfx + days.map(d => _WD_SHORT[d]).join(", ") };
+  }
+  return null;
+};
+
+const _firstRecurrenceDate = (p, todayISO) => {
+  if (!p) return "";
+  if (p.rel) return todayISO;
+  if (p.kind === "weekdays") {
+    for (let k = 0; k < 7; k++) {
+      const cand = _ymdAddDays(todayISO, k);
+      if (p.days.indexOf(_ymdDow(cand)) >= 0) return cand;
+    }
+    return todayISO;
+  }
+  if (p.kind === "dom") {
+    const cand = _ymdAddMonths(todayISO, 0, p.dom);
+    return cand >= todayISO ? cand : _ymdAddMonths(todayISO, 1, p.dom);
+  }
+  return todayISO;
+};
+
+// Compute the next occurrence ISO date ("YYYY-MM-DD") for a recurring rule.
+// - `every! ...`: relative to `completedISO`.
+// - `every ...`: relative to `currentDueISO || completedISO`, advancing past `completedISO` if overdue.
+const nextRecurrenceDate = (rule, currentDueISO, completedISO) => {
+  const p = parseRecurrence(rule);
+  if (!p) return "";
+  const today = aiIsDate(completedISO) ? completedISO : isoDate(new Date());
+  const base = p.rel ? today : (aiIsDate(currentDueISO) ? currentDueISO : today);
+  const step = from => {
+    if (p.kind === "day")   return _ymdAddDays(from, p.interval);
+    if (p.kind === "week")  return _ymdAddDays(from, p.interval * 7);
+    if (p.kind === "month") return _ymdAddMonths(from, p.interval, null);
+    if (p.kind === "year")  return _ymdAddYears(from, p.interval);
+    if (p.kind === "weekdays") {
+      for (let k = 1; k <= 7; k++) {
+        const cand = _ymdAddDays(from, k);
+        if (p.days.indexOf(_ymdDow(cand)) >= 0) return cand;
+      }
+      return _ymdAddDays(from, 1);
+    }
+    if (p.kind === "dom") {
+      const cand = _ymdAddMonths(from, 0, p.dom);
+      return cand > from ? cand : _ymdAddMonths(from, 1, p.dom);
+    }
+    return _ymdAddDays(from, 1);
+  };
+  let next = step(base);
+  if (!p.rel) {
+    let guard = 0;
+    while (next <= today && guard++ < 1000) next = step(next);
+  }
+  return next;
+};
+
+// Pure task completion helper handling both one-off and recurring tasks.
+const completeItem = (state, list, id, completedISO) => {
+  const arr = state[list] || [];
+  const idx = arr.findIndex(i => i.id === id);
+  if (idx < 0) return state;
+  const item = arr[idx];
+  const today = aiIsDate(completedISO) ? completedISO : isoDate(new Date());
+  const rec = item.recurrence ? parseRecurrence(item.recurrence) : null;
+  if (!rec) {
+    return {
+      ...state,
+      [list]: arr.filter((_, k) => k !== idx),
+      done: [{ ...item, doneAt: ts(), doneFrom: list }, ...(state.done || [])],
+    };
+  }
+  const nextDue = nextRecurrenceDate(item.recurrence, item.dueDate, today);
+  let nextStart = item.startDate || "";
+  if (item.startDate && aiIsDate(item.startDate) && aiIsDate(item.dueDate) && aiIsDate(nextDue)) {
+    const delta = _ymdDiffDays(item.dueDate, nextDue);
+    nextStart = _ymdAddDays(item.startDate, delta);
+  }
+  // Finished pomodoros stay on the active task, the one a merge keeps them on: a copy here would count each of them twice.
+  const { pomos, ...once } = item;
+  const snapshot = { ...once, id: Date.now() + Math.random(), recurrence: "", doneAt: ts(), doneFrom: list };
+  const updated = { ...item, dueDate: nextDue, focusDate: "", startDate: nextStart };
+  const nextList = [...arr];
+  nextList[idx] = updated;
+  return {
+    ...state,
+    [list]: nextList,
+    done: [snapshot, ...(state.done || [])],
+  };
+};
+
+// Inline regex for recurrence inside free-form task text.
+const _REC_INLINE_RE = new RegExp(
+  "(?:^|(?<=\\s))(?:" +
+    "every!?\\s+(?:" +
+      "last\\s+day(?:\\s+of\\s+(?:the\\s+)?month)?|" +
+      "\\d{1,2}(?:st|nd|rd|th)(?:\\s+of\\s+(?:the\\s+)?month)?|" +
+      "\\d+\\s+(?:days?|weeks?|months?|years?)|" +
+      "other\\s+(?:day|week|month|year)|" +
+      "business\\s+day|weekdays?|workdays?|weekends?|" +
+      "daily|day|weekly|week|monthly|month|yearly|annual|annually|year|" +
+      _WD_PAT + "(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+(?:and|&)\\s+)" + _WD_PAT + ")*" +
+    ")|" +
+    "(?:daily|weekly|monthly|yearly)" +
+  ")(?=\\s|$)",
+  "gi"
+);
+
+// Some short forms are also words or names: SAT, Tom, Sun Life, "doanh thu", "weekly report". Losing a word from a title is
+// worse than missing a date, so they count only when plainly meant: next to a time, or in small letters at the end of the title.
+// "thu" ends Vietnamese titles too, so it always needs the time. (this|next|every <day> never comes here.)
+const _TIME_PAT = "(?:\\d{1,2}(?::\\d{2})?\\s?(?:am|pm)|(?:[01]?\\d|2[0-3]):[0-5]\\d)";
+const _TIME_AFTER_RE  = new RegExp("^\\s+(?:at\\s+)?" + _TIME_PAT + "(?=\\s|$)", "i");
+const _TIME_BEFORE_RE = new RegExp("(?:^|\\s)" + _TIME_PAT + "\\s+(?:on\\s+)?$", "i");
+const _WORDLIKE_RE = /^(?:mon|tue|wed|thu|fri|sat|sun|tod|tom|daily|weekly|monthly|yearly)$/i;
+const _plainlyDate = (src, start, word) => {
+  if (!_WORDLIKE_RE.test(word)) return true;
+  const small = word === word.toLowerCase(), after = src.slice(start + word.length);
+  if (!small && (word === word.toUpperCase() || /^to[md]$/i.test(word))) return false;
+  if (_TIME_AFTER_RE.test(after) || _TIME_BEFORE_RE.test(src.slice(0, start))) return true;
+  return small && word !== "thu" && !after.trim();
+};
+
+// Parse natural-language date, time, and recurrence phrases from a task title.
+// Pure, zero DOM/browser APIs.
+// → { cleanTitle, dueDate, dueTime, recurrence, match: { start, end, text } | null }
+const parseTaskInput = (text, nowDate) => {
+  const src = String(text == null ? "" : text);
+  const now = nowDate instanceof Date ? nowDate : (nowDate ? new Date(nowDate) : new Date());
+  const today = isoDate(now);
+  const curY = now.getFullYear();
+  const tokens = [];
+  const overlaps = (s, e) => tokens.some(tok => s < tok.end && e > tok.start);
+  const push = tok => { if (!overlaps(tok.start, tok.end)) tokens.push(tok); };
+
+  // 1. Recurrence (highest priority)
+  let m;
+  _REC_INLINE_RE.lastIndex = 0;
+  while ((m = _REC_INLINE_RE.exec(src)) !== null) {
+    const raw = m[0];
+    const p = _plainlyDate(src, m.index, raw) && parseRecurrence(raw);
+    if (p) push({ start: m.index, end: m.index + raw.length, type: "rec", value: p.rule, parsed: p });
+  }
+
+  // 2. Dates
+  const scanDate = (re, resolve) => {
+    re.lastIndex = 0;
+    while ((m = re.exec(src)) !== null) {
+      const start = m.index, end = m.index + m[0].length;
+      if (overlaps(start, end)) continue;
+      const val = resolve(m);
+      if (val) push({ start, end, type: "date", value: val });
+    }
+  };
+
+  // ISO YYYY-MM-DD
+  scanDate(/(?:^|(?<=\s))(\d{4})-(\d{2})-(\d{2})(?=\s|$)/g, r => {
+    const y = +r[1], mo = +r[2], d = +r[3];
+    return _validYmd(y, mo, d) ? r[0] : "";
+  });
+
+  // Explicit: Month Day [Year] (e.g. "Jan 15", "January 15, 2027", "Jan 15th"), but not "may 5 people come"
+  scanDate(new RegExp("(?:^|(?<=\\s))(" + _MON_PAT + ")\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?(?=\\s|$)", "gi"), r => {
+    const rest = src.slice(r.index + r[0].length);
+    if (/^may$/i.test(r[1]) && !r[3] && rest.trim() && !_TIME_AFTER_RE.test(rest)) return "";
+    const mo = _MON_MAP[r[1].toLowerCase()] + 1;
+    const d = +r[2];
+    let y = r[3] ? +r[3] : curY;
+    if (!_validYmd(y, mo, d)) return "";
+    let iso = `${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    if (!r[3] && iso < today && _validYmd(y + 1, mo, d)) {
+      iso = `${y + 1}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    }
+    return iso;
+  });
+
+  // Explicit: Day Month [Year] (e.g. "15 Jan", "15th January 2027")
+  scanDate(new RegExp("(?:^|(?<=\\s))(\\d{1,2})(?:st|nd|rd|th)?\\s+(" + _MON_PAT + ")(?:,?\\s+(\\d{4}))?(?=\\s|$)", "gi"), r => {
+    const d = +r[1];
+    const mo = _MON_MAP[r[2].toLowerCase()] + 1;
+    let y = r[3] ? +r[3] : curY;
+    if (!_validYmd(y, mo, d)) return "";
+    let iso = `${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    if (!r[3] && iso < today && _validYmd(y + 1, mo, d)) {
+      iso = `${y + 1}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    }
+    return iso;
+  });
+
+  // Numeric D/M or DD/MM, day first like fmtDate (avoid matching inside longer paths)
+  scanDate(/(?:^|(?<=\s))(\d{1,2})\/(\d{1,2})(?!\/\d)(?=\s|$)/g, r => {
+    const d = +r[1], mo = +r[2];
+    if (!_validYmd(curY, mo, d)) return "";
+    let iso = `${curY}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    if (iso < today && _validYmd(curY + 1, mo, d)) {
+      iso = `${curY + 1}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    }
+    return iso;
+  });
+
+  // Relative: in <N> day(s)|week(s)|month(s)
+  scanDate(/(?:^|(?<=\s))in\s+(\d+)\s+(day|week|month)s?(?=\s|$)/gi, r => {
+    const n = +r[1], unit = r[2].toLowerCase();
+    if (n < 0 || n > 9999) return "";
+    if (unit === "day") return _ymdAddDays(today, n);
+    if (unit === "week") return _ymdAddDays(today, n * 7);
+    return _ymdAddMonths(today, n, null);
+  });
+
+  // next week
+  scanDate(/(?:^|(?<=\s))next\s+week(?=\s|$)/gi, () => _ymdAddDays(today, 7));
+
+  // today / tod / tomorrow / tom / tmr
+  scanDate(/(?:^|(?<=\s))(today|tod|tomorrow|tom|tmr)(?=\s|$)/gi, r => {
+    if (!_plainlyDate(src, r.index, r[1])) return "";
+    const w = r[1].toLowerCase();
+    return (w === "today" || w === "tod") ? today : _ymdAddDays(today, 1);
+  });
+
+  // (this | next )? <weekday>
+  scanDate(new RegExp("(?:^|(?<=\\s))(?:(this|next)\\s+)?(" + _WD_PAT + ")(?=\\s|$)", "gi"), r => {
+    const mod = (r[1] || "").toLowerCase();
+    if (!mod && !_plainlyDate(src, r.index, r[2])) return "";
+    const target = _WD_MAP[r[2].toLowerCase()];
+    const curDow = _ymdDow(today);
+    let diff = (target - curDow + 7) % 7;
+    if (mod === "next") diff = diff === 0 ? 7 : diff;
+    else if (mod === "") diff = diff === 0 ? 7 : diff;
+    return _ymdAddDays(today, diff);
+  });
+
+  // 3. Times
+  const scanTime = (re, resolve) => {
+    re.lastIndex = 0;
+    while ((m = re.exec(src)) !== null) {
+      const start = m.index, end = m.index + m[0].length;
+      if (overlaps(start, end)) continue;
+      const val = resolve(m);
+      if (val) push({ start, end, type: "time", value: val });
+    }
+  };
+
+  // 12-hour: (at )?h(:mm)?\s?(am|pm)
+  scanTime(/(?:^|(?<=\s))(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)(?=\s|$)/gi, r => {
+    let h = +r[1];
+    const mi = r[2] ? +r[2] : 0;
+    const ap = r[3].toLowerCase();
+    if (h < 1 || h > 12 || mi < 0 || mi > 59) return "";
+    if (ap === "am") h = h === 12 ? 0 : h;
+    else h = h === 12 ? 12 : h + 12;
+    return `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}`;
+  });
+
+  // 24-hour: (at )?HH:MM
+  scanTime(/(?:^|(?<=\s))(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?=\s|$)/gi, r => {
+    const h = +r[1], mi = +r[2];
+    return `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}`;
+  });
+
+  if (!tokens.length) {
+    return { cleanTitle: src.trim(), dueDate: "", dueTime: "", recurrence: "", match: null };
+  }
+
+  // Group adjacent tokens (separated only by whitespace or "at"/"on").
+  tokens.sort((a, b) => a.start - b.start);
+  const clusters = [];
+  tokens.forEach(tok => {
+    const prev = clusters[clusters.length - 1];
+    if (prev && /^\s*(?:(?:at|on)\s+)?$/i.test(src.slice(prev.end, tok.start))) {
+      prev.end = tok.end;
+      prev.items.push(tok);
+    } else {
+      clusters.push({ start: tok.start, end: tok.end, items: [tok] });
+    }
+  });
+
+  // Choose highest-scoring cluster (rec+date+time > date+time > date/rec > time), rightmost on tie.
+  const score = c => {
+    const hasRec = c.items.some(t => t.type === "rec") ? 4 : 0;
+    const hasDate = c.items.some(t => t.type === "date") ? 3 : 0;
+    const hasTime = c.items.some(t => t.type === "time") ? 2 : 0;
+    return hasRec + hasDate + hasTime;
+  };
+  let best = clusters[0];
+  for (let i = 1; i < clusters.length; i++) {
+    if (score(clusters[i]) >= score(best)) best = clusters[i];
+  }
+
+  const recTok = best.items.find(t => t.type === "rec");
+  const dateTok = best.items.find(t => t.type === "date");
+  const timeTok = best.items.find(t => t.type === "time");
+
+  const recurrence = recTok ? recTok.value : "";
+  const dueTime = timeTok ? timeTok.value : "";
+  let dueDate = dateTok ? dateTok.value : "";
+  if (!dueDate && recTok) dueDate = _firstRecurrenceDate(recTok.parsed, today);
+  if (!dueDate && dueTime) dueDate = today;
+
+  const stripped = (src.slice(0, best.start) + " " + src.slice(best.end)).replace(/\s+/g, " ").trim();
+  const cleanTitle = stripped || src.trim();
+  return {
+    cleanTitle,
+    dueDate,
+    dueTime,
+    recurrence,
+    match: { start: best.start, end: best.end, text: src.slice(best.start, best.end) },
+  };
+};
+
 // ── AI ops ────────────────────────────────────────────────────
 // Claude never sees a real item id (they're floats — costly to serialize, easy to
 // mangle) and never mutates anything itself. aiProjection mints short aliases
@@ -385,7 +808,7 @@ const matchesText = (i, q) => !q.trim() || [i.title, i.note, i.waitingFor, i.con
 const AI_OPS       = ["add","update","move","link","focus","complete","trash","remember"];
 const AI_OPS_MAX   = 40;                                 // a runaway model may not rewrite the system
 const AI_ADD_LISTS = LISTS.filter(l => l !== "done");    // reaching done is `complete`, not `add`
-const AI_PATCH     = ["title","note","context","dueDate","dueTime","startDate","waitingFor","energy","time"];
+const AI_PATCH     = ["title","note","context","dueDate","dueTime","startDate","waitingFor","energy","time","recurrence"];
 const AI_LETTER    = { inbox:"i", next:"n", projects:"p", waiting:"w", someday:"s", reference:"r", done:"d" };
 const aiIsDate     = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v||""));
 const aiIsTime     = v => /^\d{2}:\d{2}$/.test(String(v||""));
@@ -426,6 +849,7 @@ const aiProjection = (state, todayISO, opts) => {
       if (!brief) {
         if (i.context && i.context !== "@anywhere") f.push(i.context);
         if (i.dueDate)    f.push("due " + i.dueDate + (i.dueTime ? " " + i.dueTime : ""));
+        if (i.recurrence) f.push("repeat " + i.recurrence);
         if (i.startDate)  f.push("start " + i.startDate);
         if (i.waitingFor) f.push("for:" + i.waitingFor);
         if (i.note)       f.push("note: " + String(i.note).replace(/\s+/g, " ").slice(0, 200));
@@ -497,6 +921,10 @@ const applyAiOps = (state, ops, opts) => {
       else if (f === "dueTime") { v = String(v||""); if (v && !aiIsTime(v)) { clamped.push(f); return; } }
       else if (f === "energy")  { v = String(v||""); if (v && ENERGIES.indexOf(v) < 0) { clamped.push(f); return; } }
       else if (f === "time")    { v = String(v||""); if (v && TIMES.indexOf(v) < 0)    { clamped.push(f); return; } }
+      else if (f === "recurrence") {
+        v = String(v||"").trim().slice(0,100);
+        if (v) { const pr = parseRecurrence(v); if (!pr) { clamped.push("recurrence"); return; } v = pr.rule; }
+      }
       else v = String(v||"");
       into[f] = v;
     });
@@ -547,8 +975,7 @@ const applyAiOps = (state, ops, opts) => {
     }
     if (op.op === "complete") {
       if (hit.list === "done") return skip("noop");
-      pull(hit.list, hit.idx);
-      n = { ...n, done: [{ ...was, doneAt: ts(), doneFrom: hit.list }, ...(n.done||[])] };
+      n = completeItem(n, hit.list, was.id, today || isoDate(new Date()));
       return done(`complete: ${name}`);
     }
     if (op.op === "focus") {
@@ -582,9 +1009,20 @@ const applyAiOps = (state, ops, opts) => {
       put(hit.list, hit.idx, next);
       return done(`update: ${(next.title||"").trim()}`);
     }
+    if (to === "done") {
+      if (next.recurrence && parseRecurrence(next.recurrence)) {
+        put(hit.list, hit.idx, next);
+        n = completeItem(n, hit.list, was.id, today || isoDate(new Date()));
+        return done(`complete: ${(next.title||"").trim()}`);
+      }
+      pull(hit.list, hit.idx);
+      next = relist(next, hit.list, to, (opts && opts.todayISO) || isoDate(new Date()));
+      next.doneAt = ts(); next.doneFrom = hit.list;
+      n = { ...n, [to]: [next, ...(n[to]||[])] };
+      return done(`${(next.title||"").trim()} → ${to}`);
+    }
     pull(hit.list, hit.idx);
     next = relist(next, hit.list, to, (opts && opts.todayISO) || isoDate(new Date()));
-    if (to === "done") { next.doneAt = ts(); next.doneFrom = hit.list; }
     n = { ...n, [to]: [next, ...(n[to]||[])] };
     return done(`${(next.title||"").trim()} → ${to}`);
   });
@@ -656,6 +1094,7 @@ const applyWidgetOps = (state, ops, now, day) => {
       TODAY_LISTS.forEach(l => {
         const it = (n[l]||[]).find(i => String(i.id) === id);
         if (!it) return;
+        if (it.recurrence && parseRecurrence(it.recurrence)) { n = completeItem(n, l, it.id, day); return; }   // rolls on to its next date
         n = { ...n, [l]: n[l].filter(i => String(i.id) !== id), done:[{...it, doneAt:now, doneFrom:l}, ...n.done] };
       });
     } else if (op.op === "focus" && id && (n.next||[]).some(i => String(i.id) === id)) {

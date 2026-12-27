@@ -163,93 +163,349 @@ const Drive = {
   },
 };
 
-// ── Google Calendar ──────────────────────────────────────────
-// Two halves that never mix: the owner's calendars are only read, and dated items are written only to a separate
-// "Cadence" calendar this app makes. Paste the OAuth client ID (type "Web application") here: public, like
-// MS_CLIENT_ID; its client secret is never used. Blank ⇒ none of this shows. Registration steps: see README.
+// ── Google Auth, Drive & Calendar ────────────────────────────
+// One Gmail sign-in covers Google Drive AppData sync, Google Calendar read/write, and account email display.
+// Calendar has two halves that never mix: the owner's calendars are only read, and dated items are written only
+// to a separate "Cadence" calendar this app makes. Paste the OAuth client ID (type "Web application") here:
+// public, like MS_CLIENT_ID; its client secret is never used. Blank ⇒ none of this shows.
 const GOOGLE_CLIENT_ID = "981190391707-b64tnhhpbs0dasefac63nv14mf7aveg8.apps.googleusercontent.com";
 const GCAL_READ   = ["https://www.googleapis.com/auth/calendar.calendarlist.readonly",
                      "https://www.googleapis.com/auth/calendar.events.readonly"];
 const GCAL_WRITE  = "https://www.googleapis.com/auth/calendar.app.created";   // only calendars this app made
+const GDRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";          // only this app's hidden folder
+const GAUTH_EMAIL  = "https://www.googleapis.com/auth/userinfo.email";
+const GAUTH_SCOPES = [...GCAL_READ, GCAL_WRITE, GDRIVE_SCOPE, GAUTH_EMAIL];
+const GAUTH_ACCESS = "gtd_google_access";  // sessionStorage: {token, until, scopes, email}, gone with the window
+const GAUTH_STATE  = "gtd_google_state";   // sessionStorage: a sign-in on its way {state, view}
+const GAUTH_ME     = "gtd_google_me";      // localStorage: last email, for login_hint and display
+const GAUTH_USERINFO = "https://www.googleapis.com/oauth2/v2/userinfo";
+
+const GDRIVE_FLAG       = "gtd_gdrive_enabled";
+const GDRIVE_API        = "https://www.googleapis.com/drive/v3/files";
+const GDRIVE_UPLOAD     = "https://www.googleapis.com/upload/drive/v3/files";
+const GDRIVE_STATE_FILE = "gtd_state.json";
+const GDRIVE_ARCH_FILE  = "gtd_archive.json";
+
 const GCAL_API    = "https://www.googleapis.com/calendar/v3/";
 const GCAL_KEY    = "gtd_gcal_v1";        // the copy of the events: device-local, never in `items`
-const GCAL_ACCESS = "gtd_gcal_access";    // sessionStorage: {token, until, write}, gone with the window
-const GCAL_STATE  = "gtd_gcal_state";     // sessionStorage: a sign-in on its way {state, view}
 const GCAL_NOPUSH = "gtd_gcal_nopush_v1"; // "1" ⇒ this device writes nothing
 const GCAL_NOTE   = "Dated items from the Cadence app.";   // how the app knows its own calendar, on any device
 const GCAL_MONTHS = 4;                    // read from last month to this many months ahead
 
 // A static page can't renew Google access by itself (that takes a client secret), so it lasts an hour and
-// then needs the owner's click; what was read stays on screen.
-const GCal = {
-  _access: null, _own: null, _done: "", _queue: Promise.resolve(),
+// then needs the owner's click; cached calendar events and local state keep working offline.
+const GAuth = {
+  _access: null,
   configured() { return !!GOOGLE_CLIENT_ID; },
   // Google refuses to sign in inside an embedded view, which the Android app is; the desktop shell hands it to the browser.
   available() { return this.configured() && !window.AndroidWidget && (!window.GTDDesktop || !!window.GTDDesktop.googleAuth); },
-  cached() {
-    try { const c = JSON.parse(localStorage.getItem(GCAL_KEY)); return c && Array.isArray(c.events) ? c : null; } catch { return null; }
-  },
   _got() {
-    if (!this._access) try { this._access = JSON.parse(sessionStorage.getItem(GCAL_ACCESS)); } catch {}
+    if (!this._access) try { this._access = JSON.parse(sessionStorage.getItem(GAUTH_ACCESS)); } catch {}
     return this._access;
   },
-  live() { const a = this._got(); return !!a && Date.now() < a.until; },
-  canWrite() { return this.live() && !!this._got().write; },
-  pushes() { try { return localStorage.getItem(GCAL_NOPUSH) !== "1"; } catch { return false; } },
-  setPushes(on) { this._done = ""; try { on ? localStorage.removeItem(GCAL_NOPUSH) : localStorage.setItem(GCAL_NOPUSH, "1"); } catch {} },
-  _drop() { this._access = this._own = null; this._done = ""; try { sessionStorage.removeItem(GCAL_ACCESS); } catch {} },
-  forget() { this._drop(); try { localStorage.removeItem(GCAL_KEY); } catch {} },
-
-  _url(state) {
-    const me = (this.cached() || {}).me;   // the account used last, so Google needn't ask which
-    return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
-      client_id: GOOGLE_CLIENT_ID, redirect_uri: new URL("./", location.href.split(/[?#]/)[0]).href, response_type: "token",
-      scope: [...GCAL_READ, GCAL_WRITE].join(" "), state, ...(me ? { login_hint: me } : {}) });
+  live() { const a = this._got(); return !!a && !!a.token && Date.now() < a.until; },
+  token() { return this.live() ? this._got().token : ""; },
+  scopes() { const a = this._got(); return this.live() && Array.isArray(a.scopes) ? a.scopes : []; },
+  hasScope(scope) { return this.scopes().includes(scope); },
+  email() {
+    const a = this._got();
+    if (a && a.email) return a.email;
+    try { return localStorage.getItem(GAUTH_ME) || ""; } catch { return ""; }
   },
-  // Takes what follows "#" in Google's redirect. Reading is required; writing can be left unticked on Google's page.
+  setEmail(email) {
+    const v = String(email || "").trim();
+    if (!v) return;
+    try { localStorage.setItem(GAUTH_ME, v); } catch {}
+    const a = this._got();
+    if (a) {
+      a.email = v;
+      try { sessionStorage.setItem(GAUTH_ACCESS, JSON.stringify(a)); } catch {}
+    }
+  },
+  async fetchEmail() {
+    if (!this.live() || !this.hasScope(GAUTH_EMAIL)) return this.email();
+    const r = await fetch(GAUTH_USERINFO, { headers: { Authorization: "Bearer " + this.token() } });
+    if (!r.ok) return this.email();
+    const d = await r.json();
+    if (d && d.email) this.setEmail(d.email);
+    return this.email();
+  },
+  signOut() {
+    this._access = null;
+    try { sessionStorage.removeItem(GAUTH_ACCESS); } catch {}
+  },
+  _url(state) {
+    let hint = this.email();
+    if (!hint) try { hint = (JSON.parse(localStorage.getItem(GCAL_KEY)) || {}).me || ""; } catch {}
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+      client_id: GOOGLE_CLIENT_ID,
+      redirect_uri: new URL("./", location.href.split(/[?#]/)[0]).href,
+      response_type: "token",
+      scope: GAUTH_SCOPES.join(" "),
+      state,
+      ...(hint ? { login_hint: hint } : {}),
+    });
+  },
+  // Takes what follows "#" in Google's redirect. Partial scope grants are accepted and checked per feature via hasScope().
   _accept(answer, state) {
     const p = new URLSearchParams(answer), err = p.get("error");
     if (!state || p.get("state") !== state) throw new Error("That sign-in was not started here. Try again.");
-    if (err) throw new Error(err === "access_denied" ? "Google Calendar access was not granted." : "Google said: " + err);
-    const granted = (p.get("scope") || "").split(" ");
-    if (!p.get("access_token") || !GCAL_READ.every(s => granted.includes(s))) throw new Error("Cadence needs to see your calendars and events. Tick both on Google's page, then try again.");
-    this._drop();
-    this._access = { token: p.get("access_token"), until: Date.now() + ((Number(p.get("expires_in")) || 3600) - 60) * 1000, write: granted.includes(GCAL_WRITE) };
-    try { sessionStorage.setItem(GCAL_ACCESS, JSON.stringify(this._access)); } catch {}
+    if (err) throw new Error(err === "access_denied" ? "Google access was not granted." : "Google said: " + err);
+    const tok = p.get("access_token");
+    if (!tok) throw new Error("Google did not return an access token. Try again.");
+    const granted = (p.get("scope") || "").split(/\s+/).filter(Boolean);
+    const prevEmail = this.email();
+    this.signOut();
+    this._access = {
+      token: tok,
+      until: Date.now() + ((Number(p.get("expires_in")) || 3600) - 60) * 1000,
+      scopes: granted,
+      email: prevEmail || "",
+    };
+    try { sessionStorage.setItem(GAUTH_ACCESS, JSON.stringify(this._access)); } catch {}
   },
   // In a browser this leaves the page; Google brings it back and takeReturn() picks up there.
-  async _signIn(view) {
+  async signIn(view) {
     const state = crypto.randomUUID();
     if (window.GTDDesktop) {
       let answer;
       try { answer = await window.GTDDesktop.googleAuth(this._url(state)); }
       catch (e) { throw new Error(String(e.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, "")); }
-      return this._accept(answer, state);
+      this._accept(answer, state);
+      if (this.hasScope(GAUTH_EMAIL)) { try { await this.fetchEmail(); } catch {} }
+      return this._access;
     }
-    sessionStorage.setItem(GCAL_STATE, JSON.stringify({ state, view }));
+    sessionStorage.setItem(GAUTH_STATE, JSON.stringify({ state, view }));
     location.assign(this._url(state));
     return new Promise(() => {});
   },
   // Did this load come back from Google? → { ok, err, view }. Must run before MSAL reads the address.
   takeReturn() {
-    const out = { ok:false, err:"", view:"" }, answer = location.hash.slice(1), p = new URLSearchParams(answer);
+    const out = { ok: false, err: "", view: "" }, answer = location.hash.slice(1), p = new URLSearchParams(answer);
     try {
-      const saved = JSON.parse(sessionStorage.getItem(GCAL_STATE));
+      const saved = JSON.parse(sessionStorage.getItem(GAUTH_STATE) || sessionStorage.getItem("gtd_gcal_state"));
       const ours = saved && p.get("state") === saved.state;
       if (ours || p.get("access_token")) history.replaceState(null, "", location.pathname + location.search);   // a token never stays in the address
       if (!ours) return out;
-      sessionStorage.removeItem(GCAL_STATE);
+      sessionStorage.removeItem(GAUTH_STATE);
+      sessionStorage.removeItem("gtd_gcal_state");
       out.view = saved.view || "";
       this._accept(answer, saved.state);
       out.ok = true;
     } catch (e) { out.err = e.message; }
     return out;
   },
+};
+
+// ── Google Drive (AppData) — optional cloud remote alongside OneDrive ──
+const GDrive = {
+  _fileId: null,
+  _version: null,
+  _readDone: false,
+  _archId: null,
+  _archVersion: null,
+  _archReadDone: false,
+  lastError: "",
+  available() { return GAuth.available(); },
+  enabled()   { try { return localStorage.getItem(GDRIVE_FLAG) === "1"; } catch { return false; } },
+  hasScope()  { return GAuth.hasScope(GDRIVE_SCOPE); },
+  account() {
+    if (!this.enabled() || !GAuth.live() || !this.hasScope()) return null;
+    return { username: GAuth.email() };
+  },
+  _ready() { return this.available() && this.enabled() && GAuth.live() && this.hasScope(); },
+  async connect(view) {
+    this.lastError = "";
+    try { localStorage.setItem(GDRIVE_FLAG, "1"); } catch {}
+    if (!GAuth.live() || !this.hasScope()) await GAuth.signIn(view);
+    if (GAuth.hasScope(GAUTH_EMAIL) && !GAuth.email()) { try { await GAuth.fetchEmail(); } catch {} }
+    return this.account();
+  },
+  disconnect(signOut = false) {
+    try { localStorage.removeItem(GDRIVE_FLAG); } catch {}
+    this._fileId = this._version = this._archId = this._archVersion = null;
+    this._readDone = this._archReadDone = false;
+    this.lastError = "";
+    if (signOut) GAuth.signOut();
+  },
+  _authHeader() { return { Authorization: "Bearer " + GAuth.token() }; },
+  async _handleError(r) {
+    if (r.status === 401) {
+      GAuth.signOut();
+      this.lastError = "Google access has ended. Reconnect Google.";
+      return;
+    }
+    const why = await r.json().then(d => d.error || {}, () => ({}));
+    const reason = ((why.errors || [])[0] || {}).reason || "";
+    if (reason === "accessNotConfigured" || (r.status === 403 && /Drive API|has not been used|disabled/i.test(why.message || ""))) {
+      this.lastError = "The Google Drive API is not enabled in this Google Cloud project yet. Enable it in Google Cloud Console, then try again.";
+    } else if (r.status === 403) {
+      this.lastError = "Google Drive permission was not granted. Reconnect Google and allow app data access.";
+    } else {
+      this.lastError = "Google Drive answered " + r.status + ".";
+    }
+  },
+  // → file metadata {id, version, modifiedTime}, null if absent, undefined on error.
+  async _findFile(name) {
+    const params = new URLSearchParams({
+      spaces: "appDataFolder",
+      q: "name = '" + name + "' and trashed = false",
+      fields: "files(id,name,version,modifiedTime)",
+    });
+    const r = await fetch(GDRIVE_API + "?" + params, { headers: this._authHeader() });
+    if (!r.ok) { await this._handleError(r); return undefined; }
+    const d = await r.json();
+    const files = Array.isArray(d.files) ? d.files : [];
+    if (!files.length) return null;
+    files.sort((a, b) => String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || "")));
+    return files[0];
+  },
+  async _readMeta(id) {
+    const r = await fetch(GDRIVE_API + "/" + encodeURIComponent(id) + "?fields=id,version,modifiedTime", { headers: this._authHeader() });
+    if (r.status === 404) return null;
+    if (!r.ok) { await this._handleError(r); return undefined; }
+    return r.json();
+  },
+  async _downloadFile(id) {
+    const r = await fetch(GDRIVE_API + "/" + encodeURIComponent(id) + "?alt=media", { headers: this._authHeader() });
+    if (!r.ok) { await this._handleError(r); return null; }
+    return r.json();
+  },
+  async _uploadNew(name, data) {
+    const boundary = "cadence_" + Date.now();
+    const body = [
+      "--" + boundary,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      JSON.stringify({ name, parents: ["appDataFolder"] }),
+      "--" + boundary,
+      "Content-Type: application/json",
+      "",
+      JSON.stringify(data),
+      "--" + boundary + "--",
+    ].join("\r\n");
+    const r = await fetch(GDRIVE_UPLOAD + "?uploadType=multipart&fields=id,version,modifiedTime", {
+      method: "POST",
+      headers: { ...this._authHeader(), "Content-Type": "multipart/related; boundary=" + boundary },
+      body,
+    });
+    if (!r.ok) { await this._handleError(r); return { ok: false }; }
+    const item = await r.json();
+    return { ok: true, id: item.id || null, version: item.version != null ? String(item.version) : null };
+  },
+  async _uploadUpdate(id, data) {
+    const r = await fetch(GDRIVE_UPLOAD + "/" + encodeURIComponent(id) + "?uploadType=media&fields=id,version,modifiedTime", {
+      method: "PATCH",
+      headers: { ...this._authHeader(), "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!r.ok) { await this._handleError(r); return { ok: false, status: r.status }; }
+    const item = await r.json();
+    return { ok: true, id: item.id || id, version: item.version != null ? String(item.version) : null };
+  },
+  async _pullFile(name, idKey, verKey, doneKey) {
+    if (!this._ready()) return null;
+    try {
+      const found = await this._findFile(name);
+      if (found === undefined) return null;
+      if (found === null) {
+        this[idKey] = null; this[verKey] = null; this[doneKey] = true; this.lastError = "";
+        return { data: null, version: null };
+      }
+      const data = await this._downloadFile(found.id);
+      if (data === null) return null;
+      this[idKey] = found.id;
+      this[verKey] = found.version != null ? String(found.version) : null;
+      this[doneKey] = true;
+      this.lastError = "";
+      return { data, version: this[verKey] };
+    } catch (e) {
+      this.lastError = (e && e.message) || "Google Drive read failed.";
+      return null;
+    }
+  },
+  async pull() {
+    const res = await this._pullFile(GDRIVE_STATE_FILE, "_fileId", "_version", "_readDone");
+    if (!res) return null;
+    return { data: migrate(res.data), version: res.version };
+  },
+  async pullArchive() {
+    const res = await this._pullFile(GDRIVE_ARCH_FILE, "_archId", "_archVersion", "_archReadDone");
+    if (!res) return null;
+    return { data: Array.isArray(res.data) ? res.data : null, version: res.version };
+  },
+  // Conflict-safe write enforcing the never-write-blind invariant: if no remote read succeeded in this
+  // session, pull and merge first. Before updating an existing file, verify remote version hasn't moved.
+  async _pushFile(data, name, idKey, verKey, doneKey, pullFn, mergeFn, retry) {
+    if (!this._ready()) return { ok: false };
+    try {
+      if (!this[doneKey] && retry) {
+        const remote = await pullFn();
+        if (!remote) return { ok: false };
+        const merged = mergeFn(data, remote.data);
+        const res = await this._pushFile(merged, name, idKey, verKey, doneKey, pullFn, mergeFn, false);
+        return res.ok ? { ok: true, merged } : { ok: false };
+      }
+      if (!this[doneKey]) return { ok: false };
+      if (this[idKey]) {
+        const meta = await this._readMeta(this[idKey]);
+        if (meta === undefined) return { ok: false };
+        if (meta === null) {
+          this[idKey] = null; this[verKey] = null;
+        } else {
+          const remoteVer = meta.version != null ? String(meta.version) : null;
+          if (remoteVer !== this[verKey] && retry) {
+            const remote = await pullFn();
+            if (!remote) return { ok: false };
+            const merged = mergeFn(data, remote.data);
+            const res = await this._pushFile(merged, name, idKey, verKey, doneKey, pullFn, mergeFn, false);
+            return res.ok ? { ok: true, merged } : { ok: false };
+          }
+          const up = await this._uploadUpdate(this[idKey], data);
+          if (!up.ok) return { ok: false };
+          this[verKey] = up.version != null ? up.version : remoteVer;
+          this.lastError = "";
+          return { ok: true };
+        }
+      }
+      const up = await this._uploadNew(name, data);
+      if (!up.ok) return { ok: false };
+      this[idKey] = up.id;
+      this[verKey] = up.version;
+      this.lastError = "";
+      return { ok: true };
+    } catch (e) {
+      this.lastError = (e && e.message) || "Google Drive write failed.";
+      return { ok: false };
+    }
+  },
+  async push(d, retry = true) {
+    return this._pushFile(d, GDRIVE_STATE_FILE, "_fileId", "_version", "_readDone", () => this.pull(), (a, b) => mergeStates(a, b), retry);
+  },
+  async pushArchive(a, retry = true) {
+    return this._pushFile(a, GDRIVE_ARCH_FILE, "_archId", "_archVersion", "_archReadDone", () => this.pullArchive(), (x, y) => mergeArchive(x, y), retry);
+  },
+};
+
+const GCal = {
+  _own: null, _done: "", _queue: Promise.resolve(),
+  configured() { return GAuth.configured(); },
+  available() { return GAuth.available(); },
+  cached() {
+    try { const c = JSON.parse(localStorage.getItem(GCAL_KEY)); return c && Array.isArray(c.events) ? c : null; } catch { return null; }
+  },
+  live() { return GAuth.live() && GCAL_READ.every(s => GAuth.hasScope(s)); },
+  canWrite() { return this.live() && GAuth.hasScope(GCAL_WRITE); },
+  pushes() { try { return localStorage.getItem(GCAL_NOPUSH) !== "1"; } catch { return false; } },
+  setPushes(on) { this._done = ""; try { on ? localStorage.removeItem(GCAL_NOPUSH) : localStorage.setItem(GCAL_NOPUSH, "1"); } catch {} },
+  _drop() { this._own = null; this._done = ""; GAuth.signOut(); },
+  forget() { this._drop(); try { localStorage.removeItem(GCAL_KEY); } catch {} },
+  takeReturn() { return GAuth.takeReturn(); },
 
   async _call(method, path, params, body) {
     for (let wait = 1000; ; wait *= 2) {
       const r = await fetch(GCAL_API + path + (params ? "?" + new URLSearchParams(params) : ""), { method,
-        headers: { Authorization: "Bearer " + (this._got() || {}).token, ...(body ? { "Content-Type": "application/json" } : {}) },
+        headers: { Authorization: "Bearer " + GAuth.token(), ...(body ? { "Content-Type": "application/json" } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}) });
       if (r.status === 401) { this._drop(); throw new Error("Google access has ended. Refresh again."); }
       if (r.ok) return r.status === 204 ? null : r.json();
@@ -274,7 +530,11 @@ const GCal = {
 
   // Reads the calendars ticked in Google Calendar, without our own. `ask` lets it go through Google's page first.
   async refresh(ask, view) {
-    if (!this.live()) { if (!ask) return this.cached(); await this._signIn(view); }
+    if (!this.live()) {
+      if (!ask) return this.cached();
+      if (!GAuth.live()) await GAuth.signIn(view);
+      if (!this.live()) throw new Error("Cadence needs to see your calendars and events. Tick both on Google's page, then try again.");
+    }
     const from = new Date(); from.setHours(0, 0, 0, 0); from.setMonth(from.getMonth() - 1, 1);
     const to   = new Date(from); to.setMonth(to.getMonth() + GCAL_MONTHS + 1);
     const list = await this._all("users/me/calendarList", { maxResults: 250, showHidden: true });
@@ -289,7 +549,9 @@ const GCal = {
     const events = read.flat()
       .filter(v => v.status !== "cancelled" && v.start && v.end && !(v.attendees || []).some(a => a.self && a.responseStatus === "declined"))
       .map(v => ({ s: ms(v.start), e: ms(v.end), title: v.summary || "Busy", ...(v.start.date ? { allDay: 1 } : {}), ...(v.transparency === "transparent" ? { free: 1 } : {}) }));
-    const copy = { at: Date.now(), from: from.getTime(), to: to.getTime(), me: (list.find(c => c.primary) || {}).id || "", missed, events };
+    const me = (list.find(c => c.primary) || {}).id || "";
+    if (me && !GAuth.email()) GAuth.setEmail(me);
+    const copy = { at: Date.now(), from: from.getTime(), to: to.getTime(), me, missed, events };
     try { localStorage.setItem(GCAL_KEY, JSON.stringify(copy)); } catch {}
     return copy;
   },

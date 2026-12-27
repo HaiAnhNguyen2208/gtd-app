@@ -492,6 +492,52 @@
       /* typing leaves room for the field, not the bar */
       .app-shell:has(.app-main :is(input:not([type=checkbox]),textarea):focus) .tabbar{ display:none !important; }
     }
+    /* ── Smart inline date/recurrence input, recurrence badge, keyboard shortcuts ── */
+    .smart-in{ flex:1; min-width:0; width:100%; }
+    .smart-in-wrap{ position:relative; width:100%; overflow:hidden; }
+    .smart-in-mirror, .smart-in-input{
+      width:100%; height:44px; padding:8px 0; border:1px solid transparent; border-radius:14px;
+      font-family:inherit; font-size:16px; font-weight:400; line-height:26px; letter-spacing:normal;
+      box-sizing:border-box;
+    }
+    .smart-in-box .smart-in-mirror, .smart-in-box .smart-in-input{
+      height:50px; padding:11px 14px; background:var(--surface);
+    }
+    .smart-in-box .smart-in-input{ background:transparent; }
+    .smart-in-mirror{
+      position:absolute; inset:0; z-index:0; pointer-events:none;
+      white-space:pre; overflow:hidden; color:var(--ink);
+    }
+    .smart-in-input{
+      position:relative; z-index:1; display:block; background:transparent;
+      color:transparent; -webkit-text-fill-color:transparent; caret-color:var(--ink); outline:none;
+    }
+    .smart-in-input::placeholder{ color:var(--muted); -webkit-text-fill-color:var(--muted); opacity:1; }
+    .smart-in-input:focus-visible{ outline:none !important; }
+    .smart-in-box .smart-in-input:focus{ border-color:var(--accent); }
+    .date-hl{
+      background:var(--accent-soft); color:var(--accent); -webkit-text-fill-color:var(--accent);
+      border-radius:5px; box-shadow:0 0 0 2px var(--accent-soft);
+    }
+    .smart-chips{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:2px 0 8px; }
+    .smart-chip{
+      display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:600;
+      padding:3px 6px 3px 10px; border-radius:16px; background:var(--accent-soft); color:var(--accent);
+    }
+    .smart-chip.rec{ background:var(--now-soft); color:var(--now); }
+    .smart-chip-x{
+      display:inline-grid; place-items:center; width:20px; height:20px; border:none; border-radius:50%;
+      background:transparent; color:inherit; cursor:pointer; padding:0;
+    }
+    .smart-chip-x:hover{ background:var(--fill); }
+    .rec-badge{ display:inline-flex; align-items:center; gap:3px; color:var(--accent); font-weight:500; vertical-align:middle; }
+    .kbd-group{ display:inline-flex; align-items:center; gap:4px; flex-shrink:0; }
+    .kbd{
+      display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:26px;
+      padding:0 7px; border-radius:7px; background:var(--fill); border:1px solid var(--line);
+      font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; font-weight:600; color:var(--ink);
+    }
+
     @media (prefers-reduced-motion:reduce){ *, *::before, *::after{ animation:none !important; transition:none !important; } }
   </style>
 </head>

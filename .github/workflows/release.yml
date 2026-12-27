@@ -18,7 +18,7 @@ jobs:
       - name: The key that reads the source
         env: { KEY: "${{ secrets.SOURCE_KEY }}" }
         run: |
-          if [ -z "$KEY" ]; then echo "::error::SOURCE_KEY isn't set yet. See DEVELOPING.md in the source, 'Setting up the key'."; exit 1; fi
+          if [ -z "$KEY" ]; then echo "::error::SOURCE_KEY isn't set yet. See DEVELOPING.md in the source, 'Settings only the owner can change'."; exit 1; fi
       - uses: actions/checkout@v7
         with: { repository: HaiAnhNguyen2208/GTD, ref: master, ssh-key: "${{ secrets.SOURCE_KEY }}", persist-credentials: false }
       - id: source

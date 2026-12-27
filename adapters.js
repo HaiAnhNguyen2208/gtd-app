@@ -134,6 +134,16 @@ const Auth = {
     CloudStore.reset();
     return sess;
   },
+  async loginWithGoogle(accessToken) {
+    const sess = await this._req("/api/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ accessToken }),
+    });
+    this._save(sess);
+    Store.setUser(sess && sess.user ? sess.user.id : null);
+    CloudStore.reset();
+    return sess;
+  },
   async refreshMe() {
     const res = await this._req("/api/auth/me");
     const cur = this.session();

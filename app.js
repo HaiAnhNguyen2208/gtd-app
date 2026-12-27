@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v70";
+const APP_VERSION = "v71";
 const LAUNCH = readLaunchIntent();
 const GOOGLE_BACK = GAuth.takeReturn();
 const GCAL_BACK = GOOGLE_BACK;
@@ -425,11 +425,24 @@ function App() {
     fullSyncRef.current = fullSync;
   }, [fullSync]);
   const authUid = authAvailable ? authSession && authSession.user ? authSession.user.id : null : "__local__";
+  const authEmail = authAvailable && authSession && authSession.user && authSession.user.email ? authSession.user.email.toLowerCase() : "";
   useEffect(() => {
     if (authAvailable && !authUid) return;
+    let claimed = null;
     if (authAvailable) {
       Store.setUser(authUid);
-      setLegacyPrompt(Store.hasUnclaimedLegacy());
+      if (Store.hasUnclaimedLegacy()) {
+        const ownerEmail = typeof window !== "undefined" && window.__CADENCE_OWNER_EMAIL ? String(window.__CADENCE_OWNER_EMAIL).trim().toLowerCase() : "";
+        const autoClaim = !!(authSession && authSession.user && authSession.user.isOwner) || !!ownerEmail && authEmail === ownerEmail;
+        if (autoClaim) {
+          claimed = Store.claimLegacy();
+          setLegacyPrompt(false);
+        } else {
+          setLegacyPrompt(true);
+        }
+      } else {
+        setLegacyPrompt(false);
+      }
       if (refreshedUidRef.current !== authUid) {
         refreshedUidRef.current = authUid;
         Auth.refreshMe().catch(() => {
@@ -440,7 +453,7 @@ function App() {
       setLegacyPrompt(false);
     }
     window.dispatchEvent(new Event("gtd:workout"));
-    const local = Store.loadLocal() || fresh();
+    const local = claimed || Store.loadLocal() || fresh();
     const shared = LAUNCH.capture;
     const seeded = shared ? stampChanges(local, { ...local, inbox: [mk(shared), ...local.inbox] }) : local;
     itemsRef.current = seeded;
@@ -450,7 +463,7 @@ function App() {
     setArchiveState(archiveRef.current);
     setHistory([]);
     fullSyncRef.current();
-  }, [authAvailable, authUid]);
+  }, [authAvailable, authUid, authEmail]);
   useEffect(() => {
     const id = setInterval(async () => {
       const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
@@ -3127,6 +3140,8 @@ const AUTH_ERRORS = {
   invalid_password: "Password must be 6–128 characters.",
   email_taken: "An account with this email already exists.",
   invalid_credentials: "Incorrect email or password.",
+  signup_disabled: "Sign-up is disabled. Only invited Google accounts can sign in.",
+  invalid_google_token: "Google sign-in could not be verified. Please try again.",
   invalid_handle: "Handle must be 3–24 lowercase letters, numbers, or underscores.",
   handle_taken: "That @handle is already taken.",
   invalid_display_name: "Please enter a display name."
@@ -3137,33 +3152,37 @@ const authErrMsg = (e) => {
   return e && e.message || "Something went wrong. Please try again.";
 };
 function AuthGate() {
-  const [mode, setMode] = useState("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!email.trim() || !password) return;
+  const [busy, setBusy] = useState(() => !!(GOOGLE_BACK.ok && GAuth.live()));
+  const [error, setError] = useState(() => GOOGLE_BACK.err || "");
+  useEffect(() => {
+    if (!GOOGLE_BACK.ok || !GAuth.live()) return;
+    let off = false;
+    setBusy(true);
+    setError("");
+    Auth.loginWithGoogle(GAuth.token()).catch((err) => {
+      if (!off) {
+        setError(authErrMsg(err));
+        setBusy(false);
+      }
+    });
+    return () => {
+      off = true;
+    };
+  }, []);
+  const signInGoogle = async () => {
     setBusy(true);
     setError("");
     try {
-      if (mode === "signup") await Auth.signup(email.trim(), password, displayName.trim());
-      else await Auth.login(email.trim(), password);
+      await GAuth.signIn("auth");
+      if (GAuth.live()) {
+        await Auth.loginWithGoogle(GAuth.token());
+      }
     } catch (err) {
       setError(authErrMsg(err));
-    } finally {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "auth-page" }, /* @__PURE__ */ React.createElement("form", { className: "auth-card", onSubmit: submit, "aria-label": "Sign in to Cadence" }, /* @__PURE__ */ React.createElement("div", { className: "auth-brand" }, /* @__PURE__ */ React.createElement("h1", null, "Cadence"), /* @__PURE__ */ React.createElement("p", null, mode === "login" ? "Sign in to your workspace" : "Create your Cadence account")), /* @__PURE__ */ React.createElement("div", { className: "seg", role: "group", "aria-label": "Authentication mode" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: mode === "login" ? "on" : "", "aria-pressed": mode === "login", onClick: () => {
-    setMode("login");
-    setError("");
-  } }, "Sign In"), /* @__PURE__ */ React.createElement("button", { type: "button", className: mode === "signup" ? "on" : "", "aria-pressed": mode === "signup", onClick: () => {
-    setMode("signup");
-    setError("");
-  } }, "Sign Up")), /* @__PURE__ */ React.createElement("div", { className: "panel" }, mode === "signup" && /* @__PURE__ */ React.createElement(Field, { name: "Name" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "text", autoComplete: "name", value: displayName, onChange: (e) => setDisplayName(e.target.value), placeholder: "Your name", "aria-label": "Display name" })), /* @__PURE__ */ React.createElement(Field, { name: "Email" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "email", required: true, autoFocus: true, autoComplete: "email", value: email, onChange: (e) => setEmail(e.target.value), placeholder: "you@example.com", "aria-label": "Email" })), /* @__PURE__ */ React.createElement(Field, { name: "Password" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "password", required: true, autoComplete: mode === "signup" ? "new-password" : "current-password", value: password, onChange: (e) => setPassword(e.target.value), placeholder: mode === "signup" ? "At least 6 characters" : "Password", "aria-label": "Password" }))), error && /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert", style: { marginBottom: 0 } }, error), /* @__PURE__ */ React.createElement("button", { type: "submit", className: "btn btn-pri wide", disabled: busy || !email.trim() || !password }, busy ? "Please wait…" : mode === "login" ? "Sign In" : "Create Account")));
+  return /* @__PURE__ */ React.createElement("div", { className: "auth-page" }, /* @__PURE__ */ React.createElement("div", { className: "auth-card", role: "region", "aria-label": "Sign in to Cadence" }, /* @__PURE__ */ React.createElement("div", { className: "auth-brand" }, /* @__PURE__ */ React.createElement("h1", null, "Cadence"), /* @__PURE__ */ React.createElement("p", null, "Sign in with your Google account to access your workspace and training feed.")), error && /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert", style: { marginBottom: 0 } }, error), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-pri wide", disabled: busy, onClick: signInGoogle }, busy ? "Signing in with Google…" : "Continue with Google")));
 }
 function ProfileOnboarding({ session, onSignOut }) {
   const [displayName, setDisplayName] = useState(session && session.profile && session.profile.displayName || "");

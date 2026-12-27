@@ -4,7 +4,7 @@
  * served cache-first, the page included: a device runs one whole version until
  * the next one is completely here, never a new page with old scripts. */
 
-const CACHE = "gtd-v70";
+const CACHE = "gtd-v71";
 
 const SHELL = [
   "./",
@@ -63,6 +63,8 @@ self.addEventListener("fetch", (e) => {
   // Only the app's own files and its CDN are ever cached. Everything else (OneDrive, sign-in, Claude,
   // the feed, a calendar) goes straight to the network: a copy here would be stale, and personal.
   if (url.origin !== self.location.origin && url.origin !== "https://unpkg.com") return;
+  // Same-origin unified server API calls (auth, state sync, training feed) must never be cached.
+  if (url.pathname.startsWith("/api/")) return;
 
   if (req.mode === "navigate") {
     const home = new URL("./", self.location).pathname;

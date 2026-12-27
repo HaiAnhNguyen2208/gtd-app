@@ -320,7 +320,7 @@ function WorkoutView({ items, archive, onFinish, onPlans }) {
     const plans = [...workoutPlans(items)].sort((a, b) => (b.day === dow) - (a.day === dow));
     const list = day ? log.filter(i => isoDate(i.doneAt) === day) : log;
     return h("div", null,
-      h("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 } }, h("h2", null, "Start"),
+      h("div", { className:"headrow" }, h("h2", null, "Start"),
         h("button", { className:"btn btn-ghost", onClick:() => setEditing(true) }, "Edit plans")),
       h("div", { className:"panel" },
         plans.map((p, k) => h("div", { key:k, className:"row plan" },
@@ -331,7 +331,7 @@ function WorkoutView({ items, archive, onFinish, onPlans }) {
       h(FeedSection),
       h("h2", null, "Training calendar"),
       h(TrainingCalendar, { log, day, onDay:setDay }),
-      h("div", { style:{ display:"flex", alignItems:"baseline", justifyContent:"space-between" } }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),
+      h("div", { className:"headrow" }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),
         day && h("button", { className:"btn btn-ghost", onClick:() => setDay("") }, "Show all")),
       log.length === 0 ? h("div", { className:"meta" }, "No workouts yet.") : h("div", { className:"panel" },
         list.slice(0, shown).map(i => h(WorkoutRow, { key:i.id, item:i }))),

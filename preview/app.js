@@ -935,7 +935,7 @@ function App() {
         React.createElement("aside", { className: "app-sidebar" },
             React.createElement("div", { className: "brand" }, "Cadence"),
             React.createElement("div", { className: "sb-capture" },
-                React.createElement("input", { ref: captureRef, "data-capture": "", className: "in", value: capture, onChange: e => setCapture(e.target.value), onKeyDown: e => e.key === "Enter" && !e.nativeEvent.isComposing && quickCapture(), placeholder: "Capture a thought\u2026", "aria-label": "Capture to Inbox" }),
+                React.createElement("input", { ref: captureRef, "data-capture": "", className: "in", value: capture, onChange: e => setCapture(e.target.value), onKeyDown: e => e.key === "Enter" && !e.nativeEvent.isComposing && quickCapture(), placeholder: "New thought", "aria-label": "Capture to Inbox" }),
                 React.createElement("button", { className: "btn btn-ghost", onClick: quickCapture, "aria-label": "Add to Inbox", style: { padding: 0, flex: "0 0 44px" } },
                     React.createElement(Ico, { n: "plus", s: 18 }))),
             React.createElement("nav", null,

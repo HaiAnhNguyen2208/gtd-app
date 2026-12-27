@@ -1,0 +1,27 @@
+# Brings an earlier version of the live app back, in a minute or two. The source isn't touched.
+# Actions > Go back > Run workflow. Leave the version blank for the one before the live one.
+name: Go back
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "Version to bring back, such as 62 (blank: the one before)", required: false, type: string }
+permissions:
+  contents: write
+  pages: write
+concurrency: { group: live }
+jobs:
+  back:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: node .github/publish.js back "$VERSION"
+        env: { VERSION: "${{ inputs.version }}" }
+      - name: Push, and have Pages publish it
+        run: |
+          git push origin HEAD:main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: node .github/publish.js live

@@ -1,0 +1,51 @@
+# Releases what is on the source's main branch: test, build, publish the next version, check the live site.
+# Started by the owner only: Actions > Release > Run workflow, ship.ps1 on the PC, or Claude when asked.
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: The key that reads the source
+        env: { KEY: "${{ secrets.SOURCE_KEY }}" }
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::SOURCE_KEY isn't set yet. See DEVELOPING.md in the source, 'Setting up the key'."; exit 1; fi
+      - uses: actions/checkout@v7
+        with: { repository: HaiAnhNguyen2208/GTD, ref: master, ssh-key: "${{ secrets.SOURCE_KEY }}", persist-credentials: false }
+      - id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts && npm ci --prefix desktop
+      - run: npm test
+      - run: npm run build && xvfb-run -a node tests/ui.js
+      - uses: actions/upload-artifact@v7
+        with: { name: site, path: _site, include-hidden-files: true, if-no-files-found: error, retention-days: 1 }
+  # On its own, so that nothing from the source runs where this repo can be written.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write, pages: write }
+    concurrency: { group: live }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v8
+        with: { name: site, path: "${{ runner.temp }}/site" }
+      - run: node .github/publish.js release "$RUNNER_TEMP/site" "$COMMIT"
+        env: { COMMIT: "${{ needs.build.outputs.commit }}" }
+      - name: Push, and have Pages publish it
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then exit 0; fi
+          git push origin HEAD:main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: node .github/publish.js live

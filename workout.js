@@ -8,11 +8,11 @@
 const WORKOUT_UNIT = "lb";
 const WORKOUT_PLANS = [
   { title:"Heavy: pull + push", day:6, ex:["Push-up","Pull-up","Dumbbell One Arm Bent-over Row","Incline Bench Press"] },
-  { title:"Light: upper body + legs", day:0, ex:["Sumo Squat","Romanian Deadlift","Lateral Raise","Chest Supported Dumbbell Row"] },
+  { title:"Light: upper body + legs", day:0, ex:["Sumo Squat","Romanian Deadlift","Lateral Raise","Hammer Curl"], sets:{ "Sumo Squat":4 } },
   { title:"Football", ex:["Football"] },
   { title:"Run", ex:["Run"] },
 ];
-const WORKOUT_SETS = 3;
+const WORKOUT_SETS = 3;   // unless the plan says otherwise
 const WORKOUT_LS = "gtd_workout_draft_v1";   // unfinished session, this device only
 
 const workoutLog = (state, archive) => {
@@ -32,13 +32,13 @@ const workoutLast = (log, name) => {
 const workoutSetText = s => s.min != null ? `${s.min} min${s.km ? `, ${s.km} km` : ""}` : s.w ? `${s.w}×${s.r}` : String(s.r);
 const workoutNote = ex => ex.map(e => `${e.n}: ${e.sets.map(workoutSetText).join(", ")}`).join("\n");
 // Start from what was lifted last time. Its last sets are used, since a warm-up comes first.
-const workoutDraftEx = (log, name) => {
+const workoutDraftEx = (log, name, count = WORKOUT_SETS) => {
   const last = workoutLast(log, name);
   const run = /^run$/i.test(name.trim());
   const timed = last ? last.sets[0].min != null : run || /^football$/i.test(name.trim());
-  let sets = last ? last.sets.slice(timed ? -1 : -WORKOUT_SETS) : [run ? { min:30 } : timed ? { min:90 } : { w:0, r:10 }];
+  let sets = last ? last.sets.slice(timed ? -1 : -count) : [run ? { min:30 } : timed ? { min:90 } : { w:0, r:10 }];
   if (run) sets = sets.map(s => ({ km:"", ...s }));
-  while (!timed && sets.length < WORKOUT_SETS) sets = [...sets, sets[sets.length-1]];
+  while (!timed && sets.length < count) sets = [...sets, sets[sets.length-1]];
   return { n:name.trim(), ...(last && last.rest ? { rest:last.rest } : {}), sets:sets.map(s => ({ ...s, ok:false })) };
 };
 const workoutNum = v => { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) && n > 0 ? n : 0; };
@@ -148,13 +148,13 @@ const useWorkoutDraft = () => {
   return draft;
 };
 
-const workoutStart = (log, p, now) => ({ title:p.title, date:isoDate(now), ex:p.ex.map(n => workoutDraftEx(log, n)) });
+const workoutStart = (log, p, now) => ({ title:p.title, date:isoDate(now), ex:p.ex.map(n => workoutDraftEx(log, n, (p.sets || {})[n])) });
 // History can arrive after a session was opened (an import, another device): fill in what is still untouched.
 const workoutRefill = (draft, log) => {
   let hit = false;
   const ex = draft.ex.map(e => {
     if (e.sets.some(s => s.ok || s.min != null || s.w !== 0 || s.r !== 10) || !workoutLast(log, e.n)) return e;
-    const next = { ...workoutDraftEx(log, e.n), ...(e.rest ? { rest:e.rest } : {}) };   // a rest already set here stays
+    const next = { ...workoutDraftEx(log, e.n, e.sets.length), ...(e.rest ? { rest:e.rest } : {}) };   // a rest already set here stays
     if (JSON.stringify(next) === JSON.stringify(e)) return e;
     hit = true; return next;
   });
@@ -262,7 +262,7 @@ function WorkoutView({ items, archive, onFinish }) {
   const old = React.useRef(null);   // a weight before it was edited
   const log = React.useMemo(() => workoutLog(items, archive), [items.done, archive]);
   React.useEffect(() => { const d = WorkoutDraft.load(), n = d && workoutRefill(d, log); if (n !== d) setDraft(n); }, [log]);
-  const start = (title, ex) => setDraft(workoutStart(log, { title, ex }, new Date()));
+  const start = p => setDraft(workoutStart(log, p, new Date()));
 
   if (!draft) {
     const dow = new Date().getDay();
@@ -273,9 +273,9 @@ function WorkoutView({ items, archive, onFinish }) {
       h("div", { className:"panel" },
         plans.map(p => h("div", { key:p.title, className:"row plan" },
           h("div", { className:"row-main" }, h("span", { className:"item-title" }, p.title), p.ex.length > 1 && h("span", { className:"meta" }, p.ex.join(" · "))),
-          h("button", { onClick:() => start(p.title, p.ex), "aria-label":"Start " + p.title, className:"btn " + (p.day === dow ? "btn-pri" : "btn-ghost") }, "Start"))),
+          h("button", { onClick:() => start(p), "aria-label":"Start " + p.title, className:"btn " + (p.day === dow ? "btn-pri" : "btn-ghost") }, "Start"))),
         h("div", { className:"row plan" }, h("div", { className:"row-main" }, h("span", { className:"item-title" }, "Something else")),
-          h("button", { onClick:() => start("Workout", []), "aria-label":"Start an empty session", className:"btn btn-ghost" }, "Start"))),
+          h("button", { onClick:() => start({ title:"Workout", ex:[] }), "aria-label":"Start an empty session", className:"btn btn-ghost" }, "Start"))),
       h("h2", null, "Training calendar"),
       h(TrainingCalendar, { log, day, onDay:setDay }),
       h("div", { style:{ display:"flex", alignItems:"baseline", justifyContent:"space-between" } }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),

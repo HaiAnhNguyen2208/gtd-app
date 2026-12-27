@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><meta name=robots content=noindex><title>Cadence preview</title><style>body{margin:0;background:#777;display:flex;gap:14px;padding:10px;font:12px sans-serif}iframe{border:0;border-radius:30px;flex:none;background:#fff}</style><script>
+// gallery.html?w=390&h=940&p=index?view=today&p=dark?view=next
+const q=new URLSearchParams(location.search),w=q.get("w")||390,h=q.get("h")||900;addEventListener("DOMContentLoaded",()=>q.getAll("p").forEach(p=>{const f=document.createElement("iframe");const[a,...b]=p.split("?");f.src=a+".html?"+b.join("?").replace(/;/g,"&");f.width=w;f.height=h;document.body.append(f)}));
+</script>

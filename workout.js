@@ -81,6 +81,12 @@ const workoutRestAdd = (draft, secs, now) => {
   return { ...draft, rest:{ ...rest, endsAt:Math.max(now, Math.max(now, rest.endsAt) + secs * 1000) },
            ex:draft.ex.map((e, k) => k === rest.k ? { ...e, rest:len } : e) };
 };
+// The same length set on the exercise's own card, any time. A rest it already has running moves with it.
+const workoutRestSet = (draft, k, secs, now) => {
+  const was = draft.ex[k].rest || WORKOUT_REST, len = Math.min(600, Math.max(30, was + secs)), r = draft.rest;
+  return { ...draft, rest:r && r.k === k && r.endsAt > now ? { ...r, endsAt:Math.max(now, r.endsAt + (len - was) * 1000) } : r,
+           ex:draft.ex.map((e, a) => a === k ? { ...e, rest:len } : e) };
+};
 // Dropping an exercise shifts the ones after it, and a rest has to follow its own set.
 const workoutDrop = (draft, k) => {
   const r = draft.rest;
@@ -148,7 +154,7 @@ const workoutRefill = (draft, log) => {
   let hit = false;
   const ex = draft.ex.map(e => {
     if (e.sets.some(s => s.ok || s.min != null || s.w !== 0 || s.r !== 10) || !workoutLast(log, e.n)) return e;
-    const next = workoutDraftEx(log, e.n);
+    const next = { ...workoutDraftEx(log, e.n), ...(e.rest ? { rest:e.rest } : {}) };   // a rest already set here stays
     if (JSON.stringify(next) === JSON.stringify(e)) return e;
     hit = true; return next;
   });
@@ -318,8 +324,13 @@ function WorkoutView({ items, archive, onFinish }) {
       return h("section", { key:k, className:"panel ex" },
         h("div", { className:"ex-h" },
           h("div", { style:{ flex:1, minWidth:0 } }, h("div", { className:"item-title", style:{ fontWeight:600 } }, e.n),
-            h("div", { className:"meta" }, last ? "Last time " + last.sets.map(workoutSetText).join(", ") : "First time", !timed && ` · rest ${len(e.rest || WORKOUT_REST)}`)),
+            h("div", { className:"meta" }, last ? "Last time " + last.sets.map(workoutSetText).join(", ") : "First time")),
           h("button", { className:"ibtn", "aria-label":"Remove " + e.n, onClick:() => drop(k) }, h(Ico, { n:"x", s:18 }))),
+        !timed && h("div", { className:"ex-rest", role:"group", "aria-label":`${e.n} rest between sets` },
+          h("span", null, "Rest between sets"),
+          h("button", { className:"btn", disabled:(e.rest || WORKOUT_REST) <= 30, "aria-label":`${e.n} rest 15 seconds less`, onClick:() => setDraft(workoutRestSet(draft, k, -15, Date.now())) }, "−"),
+          h("b", { "aria-live":"polite" }, len(e.rest || WORKOUT_REST)),
+          h("button", { className:"btn", disabled:(e.rest || WORKOUT_REST) >= 600, "aria-label":`${e.n} rest 15 seconds more`, onClick:() => setDraft(workoutRestSet(draft, k, 15, Date.now())) }, "+")),
         e.sets.map((s, j) => h("div", { key:j, className:"set" + (s.ok ? " ok" : up && up.k === k && up.j === j ? " up" : "") },
           h("span", { className:"set-n" }, j + 1),
           s.min != null ? [num(k, j, "min", "min", s, e), s.km != null && num(k, j, "km", "km", s, e)] : [num(k, j, "w", WORKOUT_UNIT, s, e), num(k, j, "r", "reps", s, e)],

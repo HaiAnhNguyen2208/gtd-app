@@ -42,6 +42,121 @@ const workoutLast = (log, name) => {
 };
 const workoutSetText = s => s.min != null ? `${s.min} min${s.km ? `, ${s.km} km` : ""}` : s.w ? `${s.w}×${s.r}` : String(s.r);
 const workoutNote = ex => ex.map(e => `${e.n}: ${e.sets.map(workoutSetText).join(", ")}`).join("\n");
+
+// Pure analytics, PR detection, and routine copy for the training newsfeed.
+const workoutStats = (workout, durationMin) => {
+  const ex = workout && Array.isArray(workout.ex) ? workout.ex : [];
+  let totalVolume = 0, totalSets = 0, totalMinutes = 0, totalKm = 0;
+  for (const e of ex) {
+    const sets = e && Array.isArray(e.sets) ? e.sets : [];
+    for (const s of sets) {
+      if (!s) continue;
+      if (s.min != null) {
+        const m = workoutNum(s.min);
+        if (m > 0) totalMinutes += m;
+        const km = workoutNum(s.km);
+        if (km > 0) totalKm += km;
+      } else {
+        const r = workoutNum(s.r), w = workoutNum(s.w);
+        if (r > 0) {
+          totalSets++;
+          if (w > 0) totalVolume += w * r;
+        }
+      }
+    }
+  }
+  totalVolume = Math.round(totalVolume * 10) / 10;
+  totalMinutes = Math.round(totalMinutes * 10) / 10;
+  totalKm = Math.round(totalKm * 10) / 10;
+  const dur = workoutNum(durationMin);
+  if (dur > 0 && totalMinutes === 0) totalMinutes = Math.round(dur);
+  return { totalVolume, totalSets, totalMinutes, totalKm, exerciseCount: ex.length };
+};
+
+const workoutPRs = (workout, priorLog) => {
+  const ex = workout && Array.isArray(workout.ex) ? workout.ex : [];
+  if (!ex.length || !Array.isArray(priorLog) || !priorLog.length) return [];
+  const best = new Map();
+  for (const it of priorLog) {
+    const pex = it && it.workout && Array.isArray(it.workout.ex) ? it.workout.ex : [];
+    for (const e of pex) {
+      const key = (e && e.n ? e.n : "").trim().toLowerCase();
+      if (!key || !Array.isArray(e.sets) || !e.sets.length) continue;
+      let b = best.get(key);
+      if (!b) { b = { maxW: 0, maxE1rm: 0, maxReps: 0 }; best.set(key, b); }
+      for (const s of e.sets) {
+        if (!s || s.min != null) continue;
+        const w = workoutNum(s.w), r = workoutNum(s.r);
+        if (r <= 0) continue;
+        if (w > 0) {
+          if (w > b.maxW) b.maxW = w;
+          if (r <= 12) {
+            const e1rm = Math.round(w * (1 + r / 30));
+            if (e1rm > b.maxE1rm) b.maxE1rm = e1rm;
+          }
+        } else if (r > b.maxReps) {
+          b.maxReps = r;
+        }
+      }
+    }
+  }
+  const curByKey = new Map();
+  for (const e of ex) {
+    const name = (e && e.n ? e.n : "").trim();
+    const key = name.toLowerCase();
+    if (!key || !Array.isArray(e.sets) || !e.sets.length) continue;
+    let c = curByKey.get(key);
+    if (!c) { c = { name, maxW: 0, maxE1rm: 0, maxReps: 0 }; curByKey.set(key, c); }
+    for (const s of e.sets) {
+      if (!s || s.min != null) continue;
+      const w = workoutNum(s.w), r = workoutNum(s.r);
+      if (r <= 0) continue;
+      if (w > 0) {
+        if (w > c.maxW) c.maxW = w;
+        if (r <= 12) {
+          const e1rm = Math.round(w * (1 + r / 30));
+          if (e1rm > c.maxE1rm) c.maxE1rm = e1rm;
+        }
+      } else if (r > c.maxReps) {
+        c.maxReps = r;
+      }
+    }
+  }
+  const prs = [];
+  for (const [key, c] of curByKey.entries()) {
+    const prev = best.get(key);
+    if (!prev) continue;
+    if (c.maxW > 0) {
+      if (c.maxW > prev.maxW) {
+        prs.push({ exercise: c.name, type: "weight", value: c.maxW, prev: prev.maxW });
+      } else if (c.maxE1rm > 0 && prev.maxE1rm > 0 && c.maxE1rm > prev.maxE1rm) {
+        prs.push({ exercise: c.name, type: "e1rm", value: c.maxE1rm, prev: prev.maxE1rm });
+      }
+    } else if (c.maxReps > 0 && prev.maxW === 0 && prev.maxReps > 0 && c.maxReps > prev.maxReps) {
+      prs.push({ exercise: c.name, type: "reps", value: c.maxReps, prev: prev.maxReps });
+    }
+  }
+  return prs;
+};
+
+const workoutPlanFromPost = post => {
+  const title = String((post && post.title) || "").replace(/^🏋️\s*/, "").trim() || "Workout";
+  const rawEx = post && post.workout && Array.isArray(post.workout.ex) ? post.workout.ex : [];
+  const ex = [];
+  const sets = {};
+  for (const e of rawEx) {
+    const n = String((e && e.n) || "").trim();
+    if (!n) continue;
+    ex.push(n);
+    const s = Array.isArray(e.sets) ? e.sets : [];
+    const timed = s.length > 0 && s[0] && s[0].min != null;
+    if (!timed && s.length > 0) {
+      const count = Math.min(10, Math.max(1, s.length));
+      if (count !== WORKOUT_SETS) sets[n] = count;
+    }
+  }
+  return { title, ex, ...(Object.keys(sets).length ? { sets } : {}) };
+};
 // Start from what was lifted last time. Its last sets are used, since a warm-up comes first.
 const workoutDraftEx = (log, name, count = WORKOUT_SETS) => {
   const last = workoutLast(log, name);
@@ -140,11 +255,12 @@ const workoutWeek = (state, now) => {
 
 // The unfinished session. Every reader hears `gtd:workout`, so the rest bar and the log never hold
 // two versions of it.
+const workoutDraftKey = () => (typeof Store !== "undefined" && Store.key ? Store.key(WORKOUT_LS) : WORKOUT_LS);
 const WorkoutDraft = {
-  load() { try { const d = JSON.parse(localStorage.getItem(WORKOUT_LS)); return d && Array.isArray(d.ex) ? d : null; } catch { return null; } },
+  load() { try { const d = JSON.parse(localStorage.getItem(workoutDraftKey())); return d && Array.isArray(d.ex) ? d : null; } catch { return null; } },
   save(d) {
-    const was = this.load();
-    try { d ? localStorage.setItem(WORKOUT_LS, JSON.stringify(d)) : localStorage.removeItem(WORKOUT_LS); } catch {}
+    const was = this.load(), k = workoutDraftKey();
+    try { d ? localStorage.setItem(k, JSON.stringify(d)) : localStorage.removeItem(k); } catch {}
     if (JSON.stringify(was && was.rest) !== JSON.stringify(d && d.rest)) Pomo.syncAlarms();
     window.dispatchEvent(new Event("gtd:workout"));
   },
@@ -152,7 +268,7 @@ const WorkoutDraft = {
 const useWorkoutDraft = () => {
   const [draft, set] = React.useState(() => WorkoutDraft.load());
   React.useEffect(() => {
-    const read = e => { if (e.type !== "storage" || e.key === WORKOUT_LS) set(WorkoutDraft.load()); };
+    const read = e => { if (e.type !== "storage" || e.key === workoutDraftKey()) set(WorkoutDraft.load()); };
     window.addEventListener("gtd:workout", read); window.addEventListener("storage", read);
     return () => { window.removeEventListener("gtd:workout", read); window.removeEventListener("storage", read); };
   }, []);

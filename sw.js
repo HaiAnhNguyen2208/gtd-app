@@ -4,7 +4,7 @@
  * served cache-first, the page included: a device runs one whole version until
  * the next one is completely here, never a new page with old scripts. */
 
-const CACHE = "gtd-v69";
+const CACHE = "gtd-v70";
 
 const SHELL = [
   "./",

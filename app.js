@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v69";
+const APP_VERSION = "v70";
 const LAUNCH = readLaunchIntent();
 const GOOGLE_BACK = GAuth.takeReturn();
 const GCAL_BACK = GOOGLE_BACK;
@@ -7,6 +7,7 @@ const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: ""
 const NAV_DAY = ["today", "calendar", "workout"];
 const NAV_TASKS = ["inbox", "next", "waiting", "projects"];
 const NAV_MORE = ["someday", "reference", "done", "review", "chat"];
+if (!META.feed) META.feed = { icon: "👥", label: "Feed", hint: "Training newsfeed from athletes you follow" };
 const isPhone = () => window.matchMedia("(max-width: 760px), (max-height: 460px) and (max-width: 960px)").matches;
 const ICONS = {
   today: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
@@ -52,7 +53,15 @@ const ICONS = {
   stop: "M7.5 7.5h9v9h-9z",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20a7.5 7.5 0 0 1 15 0",
   down2: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
-  repeat: "M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"
+  repeat: "M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+  feed: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  heart: "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z",
+  comment: "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z",
+  trophy: "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3",
+  bookmark: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16M21 21l-4.35-4.35",
+  globe: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z",
+  lock: "M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4"
 };
 const Ico = ({ n, s = 20, fill }) => /* @__PURE__ */ React.createElement(
   "svg",
@@ -160,6 +169,11 @@ function SmartTitleInput({ value, onChange, dismissed, onDismiss, manual, onEnte
   )), (showDateChip || showRecChip) && /* @__PURE__ */ React.createElement("div", { className: "smart-chips" }, showDateChip && /* @__PURE__ */ React.createElement("span", { className: "smart-chip" }, /* @__PURE__ */ React.createElement(Ico, { n: "calendar", s: 13 }), /* @__PURE__ */ React.createElement("span", null, dateText), /* @__PURE__ */ React.createElement("button", { type: "button", className: "smart-chip-x", onClick: dismiss, title: "Keep as plain text", "aria-label": "Dismiss parsed date" }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 13 }))), showRecChip && /* @__PURE__ */ React.createElement("span", { className: "smart-chip rec" }, /* @__PURE__ */ React.createElement(Ico, { n: "repeat", s: 13 }), /* @__PURE__ */ React.createElement("span", null, parsed.recurrence), /* @__PURE__ */ React.createElement("button", { type: "button", className: "smart-chip-x", onClick: dismiss, title: "Keep as plain text", "aria-label": "Dismiss parsed recurrence" }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 13 })))));
 }
 function App() {
+  const authAvailable = Auth.available();
+  const [authSession, setAuthSession] = useState(() => authAvailable ? Auth.session() : null);
+  const [legacyPrompt, setLegacyPrompt] = useState(false);
+  const [cloudSyncFailed, setCloudSyncFailed] = useState(false);
+  const [shareCand, setShareCand] = useState(null);
   const [items, setItems] = useState(null);
   const backView = GOOGLE_BACK.view && META[GOOGLE_BACK.view] ? GOOGLE_BACK.view : "";
   const [active, setActive] = useState(LAUNCH.view || (GOOGLE_BACK.err && GOOGLE_BACK.view !== "settings" ? "calendar" : backView) || "today");
@@ -207,6 +221,8 @@ function App() {
   const lastSyncRef = React.useRef(0);
   const odLastSyncRef = React.useRef(0);
   const gdLastSyncRef = React.useRef(0);
+  const cloudLastSyncRef = React.useRef(0);
+  const refreshedUidRef = React.useRef("");
   const driveTimer = React.useRef(null);
   const setArchive = (a) => {
     archiveRef.current = a;
@@ -216,6 +232,30 @@ function App() {
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
+  useEffect(() => {
+    const onAuth = () => {
+      const sess = Auth.available() ? Auth.session() : null;
+      setAuthSession(sess);
+      if (!sess) {
+        Store.setUser(null);
+        CloudStore.reset();
+        refreshedUidRef.current = "";
+        itemsRef.current = null;
+        archiveRef.current = [];
+        setItems(null);
+        setArchiveState([]);
+        setHistory([]);
+        setLegacyPrompt(false);
+        setShareCand(null);
+        setCloudSyncFailed(false);
+        cloudLastSyncRef.current = 0;
+        setShowData(false);
+        window.dispatchEvent(new Event("gtd:workout"));
+      }
+    };
+    window.addEventListener("gtd:auth", onAuth);
+    return () => window.removeEventListener("gtd:auth", onAuth);
+  }, []);
   useEffect(() => {
     if (!items || !WidgetBridge.available()) return;
     const pm = projIndex(items);
@@ -250,7 +290,8 @@ function App() {
   }, []);
   const odSynced = !!odAccount && Drive.enabled() && !!odLastSyncRef.current && !odSyncFailed;
   const gdSynced = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope() && !!gdLastSyncRef.current && !gdSyncFailed;
-  const google = useGoogle(items, odSynced || gdSynced, gAuthTick, onGoogleAuthChange);
+  const cloudSynced = CloudStore.enabled() && !!cloudLastSyncRef.current && !cloudSyncFailed;
+  const google = useGoogle(items, odSynced || gdSynced || cloudSynced, gAuthTick, onGoogleAuthChange);
   useEffect(() => {
     if (!GAuth.live()) return;
     if (GAuth.hasScope(GAUTH_EMAIL)) {
@@ -291,7 +332,7 @@ function App() {
   }, []);
   useEffect(() => {
     const onStorage = (e) => {
-      if (e.key !== LS_KEY || !e.newValue) return;
+      if (e.key !== Store.key(LS_KEY) || !e.newValue) return;
       let theirs = null;
       try {
         theirs = migrate(JSON.parse(e.newValue));
@@ -311,18 +352,23 @@ function App() {
     const cur = itemsRef.current || fresh();
     const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
     const useGd = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope();
-    const [drive, dArch, gdrive, gdArch] = await Promise.all([
+    const useCloud = CloudStore.enabled();
+    const [drive, dArch, gdrive, gdArch, cloudState, cloudArch] = await Promise.all([
       useOd ? Drive.pull() : null,
       useOd ? Drive.pullArchive() : null,
       useGd ? GDrive.pull() : null,
-      useGd ? GDrive.pullArchive() : null
+      useGd ? GDrive.pullArchive() : null,
+      useCloud ? CloudStore.pull() : null,
+      useCloud ? CloudStore.pullArchive() : null
     ]);
     let merged = cur;
     if (drive && drive.data) merged = mergeStates(merged, drive.data);
     if (gdrive && gdrive.data) merged = mergeStates(merged, gdrive.data);
+    if (cloudState) merged = mergeStates(merged, cloudState);
     let arch = archiveRef.current;
     if (dArch && dArch.data) arch = mergeArchive(arch, dArch.data);
     if (gdArch && gdArch.data) arch = mergeArchive(arch, gdArch.data);
+    if (cloudArch) arch = mergeArchive(arch, cloudArch);
     const rot = splitArchive(merged, arch);
     if (rot) {
       merged = rot.state;
@@ -356,9 +402,21 @@ function App() {
     } else if (GDrive.available() && GDrive.enabled()) {
       setGdError(GAuth.live() && !GDrive.hasScope() ? "Google Drive permission was not granted. Reconnect Google and allow app data access." : "");
     }
-    if (useOd && !odFailed || useGd && !gdFailed) lastSyncRef.current = Date.now();
+    let cloudFailed = false;
+    if (useCloud) {
+      cloudFailed = !cloudState;
+      if (cloudState && !sameState(cloudState, final)) {
+        const res = await CloudStore.push(final);
+        if (res.merged) final = adopt(res.merged);
+        if (!res.ok) cloudFailed = true;
+      }
+      if (!cloudFailed && arch.length && archOutdated(cloudArch)) CloudStore.pushArchive(arch);
+      if (!cloudFailed) cloudLastSyncRef.current = Date.now();
+    }
+    if (useOd && !odFailed || useGd && !gdFailed || useCloud && !cloudFailed) lastSyncRef.current = Date.now();
     setOdSyncFailed(odFailed);
     setGdSyncFailed(gdFailed);
+    setCloudSyncFailed(cloudFailed);
     setGAuthTick((t) => t + 1);
     setSyncTick((t) => t + 1);
   }, [adopt]);
@@ -366,7 +424,22 @@ function App() {
   useEffect(() => {
     fullSyncRef.current = fullSync;
   }, [fullSync]);
+  const authUid = authAvailable ? authSession && authSession.user ? authSession.user.id : null : "__local__";
   useEffect(() => {
+    if (authAvailable && !authUid) return;
+    if (authAvailable) {
+      Store.setUser(authUid);
+      setLegacyPrompt(Store.hasUnclaimedLegacy());
+      if (refreshedUidRef.current !== authUid) {
+        refreshedUidRef.current = authUid;
+        Auth.refreshMe().catch(() => {
+        });
+      }
+    } else {
+      Store.setUser(null);
+      setLegacyPrompt(false);
+    }
+    window.dispatchEvent(new Event("gtd:workout"));
     const local = Store.loadLocal() || fresh();
     const shared = LAUNCH.capture;
     const seeded = shared ? stampChanges(local, { ...local, inbox: [mk(shared), ...local.inbox] }) : local;
@@ -375,16 +448,19 @@ function App() {
     Store.saveLocal(seeded);
     archiveRef.current = Store.loadArchive();
     setArchiveState(archiveRef.current);
+    setHistory([]);
     fullSyncRef.current();
-  }, []);
+  }, [authAvailable, authUid]);
   useEffect(() => {
     const id = setInterval(async () => {
       const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
       const useGd = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope();
-      if (!useOd && !useGd) return;
-      const [drive, gdrive] = await Promise.all([
+      const useCloud = CloudStore.enabled();
+      if (!useOd && !useGd && !useCloud) return;
+      const [drive, gdrive, cloudState] = await Promise.all([
         useOd ? Drive.pull() : null,
-        useGd ? GDrive.pull() : null
+        useGd ? GDrive.pull() : null,
+        useCloud ? CloudStore.pull() : null
       ]);
       if (useOd) setOdSyncFailed(!drive);
       if (useGd) {
@@ -392,11 +468,13 @@ function App() {
         setGdError(!gdrive ? GDrive.lastError || "Google Drive sync failed." : "");
         if (!gdrive) setGAuthTick((t) => t + 1);
       }
-      if (!(drive && drive.data) && !(gdrive && gdrive.data)) return;
+      if (useCloud) setCloudSyncFailed(!cloudState);
+      if (!(drive && drive.data) && !(gdrive && gdrive.data) && !cloudState) return;
       const cur = itemsRef.current || fresh();
       let merged = cur;
       if (drive && drive.data) merged = mergeStates(merged, drive.data);
       if (gdrive && gdrive.data) merged = mergeStates(merged, gdrive.data);
+      if (cloudState) merged = mergeStates(merged, cloudState);
       let final = adopt(merged);
       if (useOd && drive && !sameState(drive.data, final)) {
         const res = await Drive.push(final);
@@ -412,8 +490,14 @@ function App() {
           setGAuthTick((t) => t + 1);
         }
       }
+      if (useCloud && cloudState && !sameState(cloudState, final)) {
+        const res = await CloudStore.push(final);
+        if (res.merged) final = adopt(res.merged);
+        if (!res.ok) setCloudSyncFailed(true);
+      }
       if (useOd && drive) odLastSyncRef.current = Date.now();
       if (useGd && gdrive) gdLastSyncRef.current = Date.now();
+      if (useCloud && cloudState) cloudLastSyncRef.current = Date.now();
       if (!sameState(final, cur)) {
         lastSyncRef.current = Date.now();
         setSyncTick((t) => t + 1);
@@ -424,7 +508,8 @@ function App() {
   const cloudPush = useCallback((d) => {
     const useOd = Drive.available() && Drive.enabled() && !!Drive.account();
     const useGd = GDrive.available() && GDrive.enabled() && GAuth.live() && GDrive.hasScope();
-    if (!useOd && !useGd) return;
+    const useCloud = CloudStore.enabled();
+    if (!useOd && !useGd && !useCloud) return;
     if (driveTimer.current) clearTimeout(driveTimer.current);
     driveTimer.current = setTimeout(async () => {
       let latest = d;
@@ -449,6 +534,15 @@ function App() {
         } else {
           setGdError(GDrive.lastError || "Google Drive sync failed.");
           setGAuthTick((t) => t + 1);
+        }
+      }
+      if (useCloud) {
+        const res = await CloudStore.push(latest);
+        setCloudSyncFailed(!res.ok);
+        if (res.ok) {
+          anyOk = true;
+          cloudLastSyncRef.current = Date.now();
+          if (res.merged) latest = adopt(res.merged);
         }
       }
       if (anyOk) {
@@ -625,7 +719,7 @@ function App() {
     const cur = Pomo.load();
     if (cur && cur.phase === "work") savePomo({ ...cur, marks: (cur.marks || 0) + 1 });
   };
-  const agent = useAgentSession(items, archive, pomo);
+  const agent = useAgentSession(items, archive, pomo, authUid);
   const renderPomoBar = (compact) => /* @__PURE__ */ React.createElement(
     PomoBar,
     {
@@ -737,6 +831,7 @@ function App() {
         await fullSyncRef.current();
         if (Drive.enabled() && Drive.account()) await Drive.push(itemsRef.current);
         if (GDrive.enabled() && GAuth.live() && GDrive.hasScope()) await GDrive.push(itemsRef.current);
+        if (CloudStore.enabled()) await CloudStore.push(itemsRef.current);
       } catch {
       }
       WidgetBridge.ready();
@@ -749,9 +844,16 @@ function App() {
     setItems(prev);
     persist(prev);
   }, [history, items, persist]);
+  const dismissShare = () => {
+    if (!shareCand) return;
+    const cur = itemsRef.current || fresh();
+    upd({ ...cur, done: [shareCand.item, ...cur.done || []] });
+    setShareCand(null);
+  };
   const closeTop = () => {
     if (shortcutsOpen) setShortcutsOpen(false);
     else if (quickAddOpen) setQuickAddOpen(false);
+    else if (shareCand) dismissShare();
     else if (complCand) setComplCand(null);
     else if (promoteCand) setPromoteCand(null);
     else if (editCand) setEditCand(null);
@@ -776,7 +878,7 @@ function App() {
       setShowForm(false);
       setNavOpen(false);
     },
-    hasBlockingModal: !!(complCand || promoteCand || editCand || procItem || aiJob || showData || capOpen || navOpen || showForm || quickAddOpen || shortcutsOpen)
+    hasBlockingModal: !!(complCand || promoteCand || editCand || procItem || aiJob || showData || capOpen || navOpen || showForm || quickAddOpen || shortcutsOpen || shareCand || legacyPrompt)
   };
   useEffect(() => {
     const G_CHORDS = { t: "today", i: "inbox", n: "next", c: "calendar", p: "projects", w: "waiting", s: "someday", d: "done" };
@@ -856,7 +958,7 @@ function App() {
         if (el) el.focus();
       });
     const onView = (e) => {
-      if (NAV.includes(e.detail)) {
+      if (NAV.includes(e.detail) || e.detail === "feed" && Auth.available()) {
         setActive(e.detail);
         setCtx("all");
         setNavOpen(false);
@@ -1142,6 +1244,10 @@ function App() {
     }, 60);
     return () => clearTimeout(t);
   }, []);
+  if (authAvailable && !authSession) return /* @__PURE__ */ React.createElement(AuthGate, null);
+  if (authAvailable && authSession && !(authSession.profile && authSession.profile.handle)) {
+    return /* @__PURE__ */ React.createElement(ProfileOnboarding, { session: authSession, onSignOut: () => Auth.signOut() });
+  }
   if (!items) return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "var(--muted)", fontSize: 14 } }, "Loading…");
   if (deskFloat) return renderFloat();
   const searchable = ["next", "waiting", "projects", "someday", "reference", "done"].includes(active);
@@ -1186,10 +1292,11 @@ function App() {
   const gdExpired = gdEnabled && !GAuth.live();
   const gdNoScope = gdEnabled && GAuth.live() && !GDrive.hasScope();
   const gdOn = gdEnabled && GAuth.live() && GDrive.hasScope();
-  const anyCloudReady = odReady || gdReady;
-  const anyCloudOn = odOn || gdOn;
-  const anySyncFailed = odOn && odSyncFailed || gdOn && gdSyncFailed || gdNoScope;
-  const syncLabel = !anyCloudReady ? null : !anyCloudOn && !gdEnabled ? "Connect cloud sync" : syncing ? "Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "Offline" : anySyncFailed ? "Sync failed — open Settings" : gdExpired && !odOn ? "Reconnect Google" : lastSyncRef.current ? `Synced ${relTime(lastSyncRef.current)}` : "Connected";
+  const cloudOn = CloudStore.enabled();
+  const anyCloudReady = odReady || gdReady || cloudOn;
+  const anyCloudOn = odOn || gdOn || cloudOn;
+  const anySyncFailed = odOn && odSyncFailed || gdOn && gdSyncFailed || gdNoScope || cloudOn && cloudSyncFailed;
+  const syncLabel = !anyCloudReady ? null : !anyCloudOn && !gdEnabled ? "Connect cloud sync" : syncing ? "Syncing…" : typeof navigator !== "undefined" && navigator.onLine === false ? "Offline" : anySyncFailed ? "Sync failed — open Settings" : gdExpired && !odOn && !cloudOn ? "Reconnect Google" : lastSyncRef.current ? `Synced ${relTime(lastSyncRef.current)}` : "Connected";
   const go = (l) => {
     setActive(l);
     setCtx("all");
@@ -1197,6 +1304,7 @@ function App() {
     setNavOpen(false);
   };
   const badgeOf = (l) => l === "today" ? todayFocus.count : l === "inbox" ? counts.inbox : 0;
+  const navDay = authAvailable ? [...NAV_DAY, "feed"] : NAV_DAY;
   const navMore = NAV_MORE.filter((l) => l !== "chat" || aiOn);
   const moreShown = moreNav || navMore.includes(active);
   const navRow = (l) => /* @__PURE__ */ React.createElement("button", { key: l, className: "nav-row" + (active === l ? " on" : ""), "aria-current": active === l ? "page" : void 0, onClick: () => go(l) }, /* @__PURE__ */ React.createElement(Ico, { n: l }), /* @__PURE__ */ React.createElement("span", null, META[l].label), l === "review" && reviewDue ? /* @__PURE__ */ React.createElement("em", null, "due") : badgeOf(l) > 0 && /* @__PURE__ */ React.createElement("b", { className: l === "today" && todayFocus.overdue ? "late" : "" }, badgeOf(l)));
@@ -1231,7 +1339,7 @@ function App() {
       placeholder: "New thought",
       "aria-label": "Capture to Inbox"
     }
-  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", onClick: quickCapture, "aria-label": "Add to Inbox", style: { padding: 0, flex: "0 0 44px" } }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 18 }))), /* @__PURE__ */ React.createElement("nav", null, NAV_DAY.map(navRow), /* @__PURE__ */ React.createElement("div", { className: "nav-head" }, "Tasks"), NAV_TASKS.map(navRow), /* @__PURE__ */ React.createElement("button", { className: "nav-head", "aria-expanded": moreShown, onClick: () => setMoreNav((m) => !m) }, "More ", /* @__PURE__ */ React.createElement(Ico, { n: moreShown ? "up" : "down", s: 14 })), moreShown && navMore.map(navRow)), /* @__PURE__ */ React.createElement("div", { className: "sb-foot" }, /* @__PURE__ */ React.createElement("button", { className: "nav-row", onClick: () => setShowData(true) }, /* @__PURE__ */ React.createElement(Ico, { n: "settings" }), /* @__PURE__ */ React.createElement("span", null, "Settings")), syncLabel && /* @__PURE__ */ React.createElement("button", { className: "sync-row" + (anySyncFailed || gdExpired && !odOn ? " late" : ""), onClick: () => setShowData(true) }, syncLabel), /* @__PURE__ */ React.createElement("div", { className: "sync-row" }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main", ref: mainRef }, /* @__PURE__ */ React.createElement("div", { className: "main-body" + (active === "calendar" ? " roomy" : ["today", "review", "chat"].includes(active) ? "" : " narrow"), key: active, onScroll: (e) => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 4) }, /* @__PURE__ */ React.createElement("header", { className: "main-head" }, /* @__PURE__ */ React.createElement("div", { className: "titles" }, active === "today" && /* @__PURE__ */ React.createElement("small", null, (/* @__PURE__ */ new Date(day + "T12:00")).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")), /* @__PURE__ */ React.createElement("h1", null, META[active].label)), /* @__PURE__ */ React.createElement("div", { className: "tools" }, history.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: undo, title: "Undo (Ctrl+Z)", "aria-label": "Undo", className: "gbtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "undo" })), canStartPomo && ["inbox", "next", "review"].includes(active) && /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost", onClick: quickCapture, "aria-label": "Add to Inbox", style: { padding: 0, flex: "0 0 44px" } }, /* @__PURE__ */ React.createElement(Ico, { n: "plus", s: 18 }))), /* @__PURE__ */ React.createElement("nav", null, navDay.map(navRow), /* @__PURE__ */ React.createElement("div", { className: "nav-head" }, "Tasks"), NAV_TASKS.map(navRow), /* @__PURE__ */ React.createElement("button", { className: "nav-head", "aria-expanded": moreShown, onClick: () => setMoreNav((m) => !m) }, "More ", /* @__PURE__ */ React.createElement(Ico, { n: moreShown ? "up" : "down", s: 14 })), moreShown && navMore.map(navRow)), /* @__PURE__ */ React.createElement("div", { className: "sb-foot" }, /* @__PURE__ */ React.createElement("button", { className: "nav-row", onClick: () => setShowData(true) }, /* @__PURE__ */ React.createElement(Ico, { n: "settings" }), /* @__PURE__ */ React.createElement("span", null, "Settings")), syncLabel && /* @__PURE__ */ React.createElement("button", { className: "sync-row" + (anySyncFailed || gdExpired && !odOn ? " late" : ""), onClick: () => setShowData(true) }, syncLabel), /* @__PURE__ */ React.createElement("div", { className: "sync-row" }, "Cadence ", APP_VERSION))), /* @__PURE__ */ React.createElement("div", { className: "app-main", ref: mainRef }, /* @__PURE__ */ React.createElement("div", { className: "main-body" + (active === "calendar" ? " roomy" : ["today", "review", "chat"].includes(active) ? "" : " narrow"), key: active, onScroll: (e) => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 4) }, /* @__PURE__ */ React.createElement("header", { className: "main-head" }, /* @__PURE__ */ React.createElement("div", { className: "titles" }, active === "today" && /* @__PURE__ */ React.createElement("small", null, (/* @__PURE__ */ new Date(day + "T12:00")).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")), /* @__PURE__ */ React.createElement("h1", null, META[active].label)), /* @__PURE__ */ React.createElement("div", { className: "tools" }, history.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: undo, title: "Undo (Ctrl+Z)", "aria-label": "Undo", className: "gbtn" }, /* @__PURE__ */ React.createElement(Ico, { n: "undo" })), canStartPomo && ["inbox", "next", "review"].includes(active) && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => startPomo({ id: null, title: active === "next" && ctx !== "all" ? `Batch ${ctx}` : META[active].label }),
@@ -1288,8 +1396,22 @@ function App() {
       archive,
       onPlans: (p) => upd({ ...itemsRef.current, workoutPlans: p }),
       onFinish: (it) => {
-        const cur = itemsRef.current;
-        upd({ ...cur, done: [it, ...cur.done || []] });
+        const cur = itemsRef.current || fresh();
+        if (authAvailable && authSession) {
+          setShareCand({ item: it, priorLog: workoutLog(cur, archiveRef.current) });
+        } else {
+          upd({ ...cur, done: [it, ...cur.done || []] });
+        }
+      }
+    }
+  ) : active === "feed" && authAvailable ? /* @__PURE__ */ React.createElement(
+    FeedView,
+    {
+      currentUserId: authSession && authSession.user ? authSession.user.id : "",
+      onSavePlan: (post) => {
+        const plan = workoutPlanFromPost(post);
+        const cur = itemsRef.current || fresh();
+        upd({ ...cur, workoutPlans: [...workoutPlans(cur), plan] });
       }
     }
   ) : active === "chat" ? renderChat(false) : active === "review" ? renderReview(go) : active === "projects" ? shown.length === 0 ? /* @__PURE__ */ React.createElement(EmptyState, { list: "projects" }) : shown.map((p) => /* @__PURE__ */ React.createElement(
@@ -1323,7 +1445,7 @@ function App() {
         setActive("chat");
       } : null
     }
-  ) : liveShown.length === 0 && deferredShown.length === 0 ? /* @__PURE__ */ React.createElement(EmptyState, { list: active, ctx }) : /* @__PURE__ */ React.createElement("div", null, active === "next" && /* @__PURE__ */ React.createElement(GoogleDay, { google, brief: true }), liveShown.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "panel" }, liveShown.map(card)), deferredShown.length > 0 && /* @__PURE__ */ React.createElement(DeferredSection, { count: deferredShown.length }, deferredShown.map(card))))), /* @__PURE__ */ React.createElement("div", { className: "dock", ref: dockRef }, updateReady && /* @__PURE__ */ React.createElement("div", { className: "bubble glass toast" }, /* @__PURE__ */ React.createElement("span", null, "A new version is ready."), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri btn-sm", onClick: () => window.location.reload() }, "Reload"), /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => setUpdateReady(false), title: "Dismiss", "aria-label": "Dismiss" }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 18 }))), renderPomoBar(false), /* @__PURE__ */ React.createElement(RestBar, { onOpen: () => go("workout"), awake: active === "workout" }), /* @__PURE__ */ React.createElement("div", { className: "tabbar phone-only" }, /* @__PURE__ */ React.createElement("nav", { className: "tabs glass", "aria-label": "Main" }, [["today", "Today"], ["tasks", "Tasks"], ["calendar", "Calendar"], ["workout", "Training"]].map(([l, label]) => {
+  ) : liveShown.length === 0 && deferredShown.length === 0 ? /* @__PURE__ */ React.createElement(EmptyState, { list: active, ctx }) : /* @__PURE__ */ React.createElement("div", null, active === "next" && /* @__PURE__ */ React.createElement(GoogleDay, { google, brief: true }), liveShown.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "panel" }, liveShown.map(card)), deferredShown.length > 0 && /* @__PURE__ */ React.createElement(DeferredSection, { count: deferredShown.length }, deferredShown.map(card))))), /* @__PURE__ */ React.createElement("div", { className: "dock", ref: dockRef }, updateReady && /* @__PURE__ */ React.createElement("div", { className: "bubble glass toast" }, /* @__PURE__ */ React.createElement("span", null, "A new version is ready."), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri btn-sm", onClick: () => window.location.reload() }, "Reload"), /* @__PURE__ */ React.createElement("button", { className: "ibtn", onClick: () => setUpdateReady(false), title: "Dismiss", "aria-label": "Dismiss" }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 18 }))), renderPomoBar(false), /* @__PURE__ */ React.createElement(RestBar, { onOpen: () => go("workout"), awake: active === "workout" }), /* @__PURE__ */ React.createElement("div", { className: "tabbar phone-only" }, /* @__PURE__ */ React.createElement("nav", { className: "tabs glass", "aria-label": "Main" }, [["today", "Today"], ["tasks", "Tasks"], ["calendar", "Calendar"], ["workout", "Training"], ...authAvailable ? [["feed", "Feed"]] : []].map(([l, label]) => {
     const on = l === "tasks" ? inTasks : active === l;
     return /* @__PURE__ */ React.createElement("button", { key: l, className: on ? "on" : "", "aria-current": on ? "page" : void 0, onClick: () => {
       if (active === (l === "tasks" ? "next" : l)) mainRef.current.firstChild.scrollTo({ top: 0, behavior: "smooth" });
@@ -1439,11 +1561,50 @@ function App() {
       onChange: onImportFile,
       style: { display: "none" }
     }
+  ), legacyPrompt && /* @__PURE__ */ React.createElement(Sheet, { half: true, title: "Import existing tasks?", onClose: () => {
+    Store.dismissLegacy();
+    setLegacyPrompt(false);
+  } }, /* @__PURE__ */ React.createElement("div", { className: "meta", style: { marginBottom: 16, lineHeight: 1.5 } }, "This browser has tasks saved before you signed in. Import them into your account, or start fresh?"), /* @__PURE__ */ React.createElement("button", { className: "btn btn-pri wide", style: { marginBottom: 8 }, onClick: () => {
+    const claimed = Store.claimLegacy();
+    const next = claimed || Store.loadLocal() || fresh();
+    itemsRef.current = next;
+    setItems(next);
+    const arch = Store.loadArchive();
+    archiveRef.current = arch;
+    setArchiveState(arch);
+    setHistory([]);
+    setLegacyPrompt(false);
+    fullSyncRef.current();
+  } }, "Import existing tasks into my account"), /* @__PURE__ */ React.createElement("button", { className: "btn btn-ghost wide", onClick: () => {
+    Store.dismissLegacy();
+    setLegacyPrompt(false);
+  } }, "Start fresh")), shareCand && /* @__PURE__ */ React.createElement(
+    ShareWorkoutSheet,
+    {
+      item: shareCand.item,
+      priorLog: shareCand.priorLog,
+      onSaveLocal: (it) => {
+        const cur = itemsRef.current || fresh();
+        upd({ ...cur, done: [it, ...cur.done || []] });
+      },
+      onClose: () => setShareCand(null)
+    }
   ), showData && /* @__PURE__ */ React.createElement(
     DataModal,
     {
       counts,
       archiveCount: archive.length,
+      account: authAvailable && authSession ? {
+        session: authSession,
+        syncing,
+        lastSynced: cloudLastSyncRef.current,
+        failed: cloudSyncFailed,
+        onSyncNow: syncNow,
+        onSignOut: () => {
+          setShowData(false);
+          Auth.signOut();
+        }
+      } : null,
       pomoConfig: items.pomoConfig,
       onPomoConfig: (c) => upd({ ...itemsRef.current, pomoConfig: c }),
       contexts: ctxs,
@@ -2320,15 +2481,16 @@ const AiModal = ({ title, subtitle, ai }) => /* @__PURE__ */ React.createElement
     onCancel: ai.onClose
   }
 ));
-function useAgentSession(items, archive, pomo) {
-  const [msgs, setMsgs] = useState(() => {
+function useAgentSession(items, archive, pomo, authUid) {
+  const readChat = () => {
     try {
-      const m = JSON.parse(localStorage.getItem(AGENT_LS));
+      const m = JSON.parse(localStorage.getItem(Store.key(AGENT_LS)));
       return Array.isArray(m) ? m : [];
     } catch {
       return [];
     }
-  });
+  };
+  const [msgs, setMsgs] = useState(readChat);
   const [step, setStep] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -2336,9 +2498,23 @@ function useAgentSession(items, archive, pomo) {
   const [proposal, setProposal] = useState(null);
   const [attached, setAttached] = useState([]);
   const abort = React.useRef(null);
+  const keyRef = React.useRef(Store.key(AGENT_LS));
   useEffect(() => {
+    const k = Store.key(AGENT_LS);
+    if (keyRef.current !== k) {
+      keyRef.current = k;
+      if (abort.current) abort.current.abort();
+      setMsgs(readChat());
+      setProposal(null);
+      setError("");
+      setAttached([]);
+    }
+  }, [authUid]);
+  useEffect(() => {
+    const k = Store.key(AGENT_LS);
+    if (keyRef.current !== k) return;
     try {
-      localStorage.setItem(AGENT_LS, JSON.stringify(msgs.slice(-AGENT_KEEP)));
+      localStorage.setItem(k, JSON.stringify(msgs.slice(-AGENT_KEEP)));
     } catch {
     }
   }, [msgs]);
@@ -2831,7 +3007,40 @@ function LookSettings() {
   };
   return /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Field, { name: "Reduce transparency", hint: "Solid bars on this device: easier to read, and smoother on a slow phone" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", role: "switch", className: "sw", checked: solid, onChange: (e) => set(e.target.checked) })));
 }
-function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, gAuth, gdrive, google, view, ai, onClose }) {
+function AccountSettings({ account }) {
+  const prof = account.session && account.session.profile || {};
+  const email = account.session && account.session.user && account.session.user.email || "";
+  const [displayName, setDisplayName] = useState(prof.displayName || "");
+  const [bio, setBio] = useState(prof.bio || "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    setDisplayName(prof.displayName || "");
+    setBio(prof.bio || "");
+  }, [prof.displayName, prof.bio]);
+  const save = async () => {
+    const dn = displayName.trim();
+    if (!dn) {
+      setErr("Display name is required.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      await Feed.upsertProfile({ displayName: dn, bio: bio.trim() });
+      setMsg("Profile saved.");
+    } catch (e) {
+      setErr(e && e.message || "Could not save profile.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const syncText = account.syncing ? "Syncing…" : account.failed ? "Sync failed" : account.lastSynced ? `Last synced ${relTime(account.lastSynced)}` : "Connected";
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Account"), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, email, /* @__PURE__ */ React.createElement("small", null, prof.handle ? `@${prof.handle}` : "No handle set")), /* @__PURE__ */ React.createElement("button", { onClick: account.onSignOut, className: "btn btn-red btn-sm" }, "Sign out")), /* @__PURE__ */ React.createElement(Field, { name: "Display name" }, /* @__PURE__ */ React.createElement("input", { className: "in", value: displayName, onChange: (e) => setDisplayName(e.target.value), placeholder: "Your name", "aria-label": "Display name" })), /* @__PURE__ */ React.createElement(Field, { name: "Bio" }, /* @__PURE__ */ React.createElement("input", { className: "in", value: bio, onChange: (e) => setBio(e.target.value), placeholder: "Optional short bio", "aria-label": "Bio" })), /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, err ? /* @__PURE__ */ React.createElement("span", { className: "late", role: "alert" }, err) : msg ? /* @__PURE__ */ React.createElement("small", { role: "status" }, msg) : /* @__PURE__ */ React.createElement("small", null, "Shown on your training profile and feed posts")), /* @__PURE__ */ React.createElement("button", { onClick: save, disabled: busy || !displayName.trim(), className: "btn btn-pri btn-sm" }, busy ? "Saving…" : "Save"))), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "Account cloud sync", /* @__PURE__ */ React.createElement("small", { className: account.failed ? "late" : void 0 }, syncText)), /* @__PURE__ */ React.createElement("button", { onClick: account.onSyncNow, disabled: account.syncing, className: "btn btn-ghost btn-sm" }, account.syncing ? "Syncing…" : "Sync now"))));
+}
+function DataModal({ account, counts, archiveCount, pomoConfig, onPomoConfig, contexts, onAddContext, onDelContext, onExport, onImport, cloud, gAuth, gdrive, google, view, ai, onClose }) {
   const total = LISTS.reduce((n, l) => n + (counts[l] || 0), 0);
   const [newCtx, setNewCtx] = useState("");
   const fireAddCtx = () => {
@@ -2850,7 +3059,7 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
     setKey("");
   };
   const c = cloud || {};
-  return /* @__PURE__ */ React.createElement(Sheet, { title: "Settings", onClose }, /* @__PURE__ */ React.createElement("h2", null, "Cloud sync"), !c.configured ? /* @__PURE__ */ React.createElement("div", { className: "callout" }, "Not set up yet. Register a free Azure app, paste its ", /* @__PURE__ */ React.createElement("strong", null, "client ID"), " into ", /* @__PURE__ */ React.createElement("code", null, "MS_CLIENT_ID"), " in ", /* @__PURE__ */ React.createElement("code", null, "adapters.js"), ", then reload. See the README → “Cloud sync (OneDrive)”.") : !c.account ? /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Choice, { icon: "cloud", title: "Connect OneDrive", sub: "Sign in with your Microsoft account. Syncs every device, no server.", onClick: c.onConnect })) : /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "OneDrive", /* @__PURE__ */ React.createElement("small", { style: { wordBreak: "break-all" } }, c.account.username || "Connected")), /* @__PURE__ */ React.createElement("button", { onClick: c.onSyncNow, disabled: c.syncing, className: "btn btn-ghost btn-sm" }, c.syncing ? "Syncing…" : "Sync now")), /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, c.syncing ? /* @__PURE__ */ React.createElement("small", null, "Syncing…") : c.failed ? /* @__PURE__ */ React.createElement("small", { className: "late" }, "The last sync failed", c.lastSynced ? `, last good one ${relTime(c.lastSynced)}` : "", ". If Sync now fails too, sign in again.") : /* @__PURE__ */ React.createElement("small", null, c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet")), c.failed && !c.syncing && /* @__PURE__ */ React.createElement("button", { onClick: c.onConnect, className: "btn btn-pri btn-sm" }, "Sign in again"), /* @__PURE__ */ React.createElement("button", { onClick: c.onDisconnect, className: "btn btn-red btn-sm" }, "Disconnect"))), /* @__PURE__ */ React.createElement(GoogleSettings, { google, gAuth, gdrive, view }), /* @__PURE__ */ React.createElement("h2", null, "Look"), /* @__PURE__ */ React.createElement(LookSettings, null), /* @__PURE__ */ React.createElement("h2", null, "Pomodoro"), /* @__PURE__ */ React.createElement(PomoSettings, { config: pomoConfig, onChange: onPomoConfig }), /* @__PURE__ */ React.createElement("h2", null, "Contexts"), /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { className: "acts", style: { marginBottom: 12 } }, (contexts || []).map((c2) => /* @__PURE__ */ React.createElement("span", { key: c2, className: "chip", style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "default", paddingRight: c2 === "@anywhere" ? void 0 : 4 } }, c2, c2 !== "@anywhere" && /* @__PURE__ */ React.createElement("button", { onClick: () => onDelContext(c2), title: `Remove ${c2}`, "aria-label": `Remove ${c2}`, className: "ibtn", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 15 }))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement(Sheet, { title: "Settings", onClose }, account && /* @__PURE__ */ React.createElement(AccountSettings, { account }), /* @__PURE__ */ React.createElement("h2", null, "Cloud sync"), !c.configured ? /* @__PURE__ */ React.createElement("div", { className: "callout" }, "Not set up yet. Register a free Azure app, paste its ", /* @__PURE__ */ React.createElement("strong", null, "client ID"), " into ", /* @__PURE__ */ React.createElement("code", null, "MS_CLIENT_ID"), " in ", /* @__PURE__ */ React.createElement("code", null, "adapters.js"), ", then reload. See the README → “Cloud sync (OneDrive)”.") : !c.account ? /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement(Choice, { icon: "cloud", title: "Connect OneDrive", sub: "Sign in with your Microsoft account. Syncs every device, no server.", onClick: c.onConnect })) : /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, "OneDrive", /* @__PURE__ */ React.createElement("small", { style: { wordBreak: "break-all" } }, c.account.username || "Connected")), /* @__PURE__ */ React.createElement("button", { onClick: c.onSyncNow, disabled: c.syncing, className: "btn btn-ghost btn-sm" }, c.syncing ? "Syncing…" : "Sync now")), /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement("span", null, c.syncing ? /* @__PURE__ */ React.createElement("small", null, "Syncing…") : c.failed ? /* @__PURE__ */ React.createElement("small", { className: "late" }, "The last sync failed", c.lastSynced ? `, last good one ${relTime(c.lastSynced)}` : "", ". If Sync now fails too, sign in again.") : /* @__PURE__ */ React.createElement("small", null, c.lastSynced ? `Last synced ${relTime(c.lastSynced)}` : "Not synced yet")), c.failed && !c.syncing && /* @__PURE__ */ React.createElement("button", { onClick: c.onConnect, className: "btn btn-pri btn-sm" }, "Sign in again"), /* @__PURE__ */ React.createElement("button", { onClick: c.onDisconnect, className: "btn btn-red btn-sm" }, "Disconnect"))), /* @__PURE__ */ React.createElement(GoogleSettings, { google, gAuth, gdrive, view }), /* @__PURE__ */ React.createElement("h2", null, "Look"), /* @__PURE__ */ React.createElement(LookSettings, null), /* @__PURE__ */ React.createElement("h2", null, "Pomodoro"), /* @__PURE__ */ React.createElement(PomoSettings, { config: pomoConfig, onChange: onPomoConfig }), /* @__PURE__ */ React.createElement("h2", null, "Contexts"), /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { className: "acts", style: { marginBottom: 12 } }, (contexts || []).map((c2) => /* @__PURE__ */ React.createElement("span", { key: c2, className: "chip", style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "default", paddingRight: c2 === "@anywhere" ? void 0 : 4 } }, c2, c2 !== "@anywhere" && /* @__PURE__ */ React.createElement("button", { onClick: () => onDelContext(c2), title: `Remove ${c2}`, "aria-label": `Remove ${c2}`, className: "ibtn", style: { minWidth: 32, minHeight: 32 } }, /* @__PURE__ */ React.createElement(Ico, { n: "x", s: 15 }))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       className: "in",
@@ -2912,5 +3121,423 @@ function EmptyState({ list, ctx }) {
     done: ["Nothing completed yet", "Mark items done and they appear here."]
   }[list];
   return /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement(Ico, { n: list, s: 44 }), /* @__PURE__ */ React.createElement("b", null, title), list === "next" && ctx !== "all" ? `No actions in ${ctx}.` : sub);
+}
+const AUTH_ERRORS = {
+  invalid_email: "Please enter a valid email address.",
+  invalid_password: "Password must be 6–128 characters.",
+  email_taken: "An account with this email already exists.",
+  invalid_credentials: "Incorrect email or password.",
+  invalid_handle: "Handle must be 3–24 lowercase letters, numbers, or underscores.",
+  handle_taken: "That @handle is already taken.",
+  invalid_display_name: "Please enter a display name."
+};
+const authErrMsg = (e) => {
+  const code = e && e.data && e.data.error;
+  if (code && AUTH_ERRORS[code]) return AUTH_ERRORS[code];
+  return e && e.message || "Something went wrong. Please try again.";
+};
+function AuthGate() {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!email.trim() || !password) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (mode === "signup") await Auth.signup(email.trim(), password, displayName.trim());
+      else await Auth.login(email.trim(), password);
+    } catch (err) {
+      setError(authErrMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ React.createElement("div", { className: "auth-page" }, /* @__PURE__ */ React.createElement("form", { className: "auth-card", onSubmit: submit, "aria-label": "Sign in to Cadence" }, /* @__PURE__ */ React.createElement("div", { className: "auth-brand" }, /* @__PURE__ */ React.createElement("h1", null, "Cadence"), /* @__PURE__ */ React.createElement("p", null, mode === "login" ? "Sign in to your workspace" : "Create your Cadence account")), /* @__PURE__ */ React.createElement("div", { className: "seg", role: "group", "aria-label": "Authentication mode" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: mode === "login" ? "on" : "", "aria-pressed": mode === "login", onClick: () => {
+    setMode("login");
+    setError("");
+  } }, "Sign In"), /* @__PURE__ */ React.createElement("button", { type: "button", className: mode === "signup" ? "on" : "", "aria-pressed": mode === "signup", onClick: () => {
+    setMode("signup");
+    setError("");
+  } }, "Sign Up")), /* @__PURE__ */ React.createElement("div", { className: "panel" }, mode === "signup" && /* @__PURE__ */ React.createElement(Field, { name: "Name" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "text", autoComplete: "name", value: displayName, onChange: (e) => setDisplayName(e.target.value), placeholder: "Your name", "aria-label": "Display name" })), /* @__PURE__ */ React.createElement(Field, { name: "Email" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "email", required: true, autoFocus: true, autoComplete: "email", value: email, onChange: (e) => setEmail(e.target.value), placeholder: "you@example.com", "aria-label": "Email" })), /* @__PURE__ */ React.createElement(Field, { name: "Password" }, /* @__PURE__ */ React.createElement("input", { className: "in", type: "password", required: true, autoComplete: mode === "signup" ? "new-password" : "current-password", value: password, onChange: (e) => setPassword(e.target.value), placeholder: mode === "signup" ? "At least 6 characters" : "Password", "aria-label": "Password" }))), error && /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert", style: { marginBottom: 0 } }, error), /* @__PURE__ */ React.createElement("button", { type: "submit", className: "btn btn-pri wide", disabled: busy || !email.trim() || !password }, busy ? "Please wait…" : mode === "login" ? "Sign In" : "Create Account")));
+}
+function ProfileOnboarding({ session, onSignOut }) {
+  const [displayName, setDisplayName] = useState(session && session.profile && session.profile.displayName || "");
+  const [handle, setHandle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const cleaned = handle.trim().toLowerCase().replace(/^@/, "");
+  const validHandle = /^[a-z0-9_]{3,24}$/.test(cleaned);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!displayName.trim()) {
+      setError("Please enter a display name.");
+      return;
+    }
+    if (!validHandle) {
+      setError(AUTH_ERRORS.invalid_handle);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await Feed.upsertProfile({ handle: cleaned, displayName: displayName.trim() });
+    } catch (err) {
+      setError(authErrMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ React.createElement("div", { className: "auth-page" }, /* @__PURE__ */ React.createElement("form", { className: "auth-card", onSubmit: submit, "aria-label": "Set up your athlete profile" }, /* @__PURE__ */ React.createElement("div", { className: "auth-brand" }, /* @__PURE__ */ React.createElement("h1", null, "Set up your profile"), /* @__PURE__ */ React.createElement("p", null, "Choose your display name and unique @handle for the training feed.")), /* @__PURE__ */ React.createElement("div", { className: "panel" }, /* @__PURE__ */ React.createElement(Field, { name: "Display name" }, /* @__PURE__ */ React.createElement("input", { className: "in", autoFocus: true, required: true, value: displayName, onChange: (e) => setDisplayName(e.target.value), placeholder: "Alex Rivera", "aria-label": "Display name" })), /* @__PURE__ */ React.createElement(Field, { name: "@handle", hint: "3–24 lowercase letters, numbers, or _" }, /* @__PURE__ */ React.createElement("input", { className: "in", required: true, value: handle, onChange: (e) => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "")), placeholder: "alex_lifts", "aria-label": "Handle" }))), error && /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert", style: { marginBottom: 0 } }, error), /* @__PURE__ */ React.createElement("button", { type: "submit", className: "btn btn-pri wide", disabled: busy || !displayName.trim() || !validHandle }, busy ? "Saving…" : "Continue"), /* @__PURE__ */ React.createElement("div", { className: "auth-foot" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "link", onClick: onSignOut }, "Sign out"))));
+}
+const initialsOf = (name) => {
+  const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
+  return (parts.length >= 2 ? parts[0][0] + parts[1][0] : (parts[0] || "?").slice(0, 2)).toUpperCase();
+};
+const fmtVol = (v) => Math.round(v).toLocaleString("en-US");
+function ShareWorkoutSheet({ item, priorLog, onSaveLocal, onClose }) {
+  const visKey = Store.key("gtd_feed_vis");
+  const [visibility, setVisibility] = useState(() => {
+    try {
+      const v = localStorage.getItem(visKey);
+      return ["public", "followers", "private"].includes(v) ? v : "followers";
+    } catch {
+      return "followers";
+    }
+  });
+  const [caption, setCaption] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [savedLocal, setSavedLocal] = useState(false);
+  const [error, setError] = useState("");
+  const stats = React.useMemo(() => workoutStats(item.workout), [item]);
+  const prs = React.useMemo(() => workoutPRs(item.workout, priorLog), [item, priorLog]);
+  const title = item.title.replace(/^🏋️\s*/, "");
+  const pickVis = (v) => {
+    setVisibility(v);
+    try {
+      localStorage.setItem(visKey, v);
+    } catch {
+    }
+  };
+  const closeSafely = () => {
+    if (!savedLocal) onSaveLocal(item);
+    onClose();
+  };
+  const confirm = async () => {
+    setBusy(true);
+    setError("");
+    if (!savedLocal) {
+      onSaveLocal(item);
+      setSavedLocal(true);
+    }
+    if (visibility === "private") {
+      setBusy(false);
+      onClose();
+      return;
+    }
+    try {
+      await Feed.publishWorkout({
+        clientItemId: String(item.id),
+        title: item.title,
+        caption: caption.trim(),
+        visibility,
+        doneAt: item.doneAt,
+        durationMin: stats.totalMinutes,
+        totalVolume: stats.totalVolume,
+        totalSets: stats.totalSets,
+        prCount: prs.length,
+        workout: item.workout,
+        prs
+      });
+      setBusy(false);
+      onClose();
+    } catch (err) {
+      setBusy(false);
+      setError(err && err.message ? `Saved to your private log, but couldn't publish: ${err.message}` : "Saved to your private log, but couldn't publish while offline.");
+    }
+  };
+  return /* @__PURE__ */ React.createElement(Sheet, { title: "Share workout", onClose: closeSafely }, /* @__PURE__ */ React.createElement("div", { className: "panel", style: { padding: "14px 16px", marginBottom: 14 } }, /* @__PURE__ */ React.createElement("div", { className: "feed-title", style: { marginBottom: 10 } }, /* @__PURE__ */ React.createElement(Ico, { n: WORKOUT_KINDS[workoutKind(item)][0], s: 20 }), title), /* @__PURE__ */ React.createElement("div", { className: "feed-stats" }, stats.totalMinutes > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Duration"), /* @__PURE__ */ React.createElement("b", null, stats.totalMinutes, " min")), stats.totalVolume > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Volume"), /* @__PURE__ */ React.createElement("b", null, fmtVol(stats.totalVolume), " ", WORKOUT_UNIT)), stats.totalKm > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Distance"), /* @__PURE__ */ React.createElement("b", null, stats.totalKm, " km")), stats.totalSets > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Sets"), /* @__PURE__ */ React.createElement("b", null, stats.totalSets)), prs.length > 0 && /* @__PURE__ */ React.createElement(Tag, { tone: "now" }, /* @__PURE__ */ React.createElement(Ico, { n: "trophy", s: 13 }), " ", prs.length, " PR", prs.length === 1 ? "" : "s")), prs.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 } }, prs.map((p, k) => /* @__PURE__ */ React.createElement(Tag, { key: k, tone: "now" }, "PR · ", p.exercise, " (", p.type === "weight" ? `${p.value} ${WORKOUT_UNIT}` : p.type === "e1rm" ? `e1RM ${p.value} ${WORKOUT_UNIT}` : `${p.value} reps`, ")")))), /* @__PURE__ */ React.createElement("div", { className: "panel form" }, /* @__PURE__ */ React.createElement("div", { className: "frow" }, /* @__PURE__ */ React.createElement(
+    "textarea",
+    {
+      className: "in whole",
+      rows: 2,
+      style: { resize: "vertical" },
+      value: caption,
+      onChange: (e) => setCaption(e.target.value),
+      placeholder: "How did it feel?",
+      "aria-label": "Workout caption"
+    }
+  ))), /* @__PURE__ */ React.createElement("h2", null, "Visibility"), /* @__PURE__ */ React.createElement("div", { className: "vis-pills", role: "group", "aria-label": "Post visibility", style: { marginBottom: 16 } }, [["public", "Public"], ["followers", "Followers"], ["private", "Private"]].map(([v, label]) => /* @__PURE__ */ React.createElement("button", { type: "button", key: v, className: visibility === v ? "on" : "", "aria-pressed": visibility === v, onClick: () => pickVis(v) }, label))), error && /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert" }, error), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-pri wide", disabled: busy, onClick: confirm }, busy ? "Sharing…" : visibility === "private" ? "Save privately" : "Save & Share"));
+}
+const bestSetText = (sets) => {
+  if (!Array.isArray(sets) || !sets.length) return "";
+  if (sets[0] && sets[0].min != null) return sets.map(workoutSetText).join(", ");
+  let best = sets[0], score = -1;
+  for (const s of sets) {
+    const w = workoutNum(s.w), r = workoutNum(s.r);
+    const cur = w > 0 ? w * 1e3 + r : r;
+    if (cur > score) {
+      score = cur;
+      best = s;
+    }
+  }
+  return best ? `${sets.length}× · best ${workoutSetText(best)}` : "";
+};
+function FeedPostCard({ post, currentUserId, onOpenProfile, onSavePlan, onUpdated, onDeleted }) {
+  const [expanded, setExpanded] = useState(false);
+  const [kudoed, setKudoed] = useState(!!post.kudoedByMe);
+  const [kudosCount, setKudosCount] = useState(Number(post.kudosCount || 0));
+  const [showComments, setShowComments] = useState(false);
+  const [comments, setComments] = useState(null);
+  const [commentsCount, setCommentsCount] = useState(Number(post.commentsCount || 0));
+  const [cmtDraft, setCmtDraft] = useState("");
+  const [cmtBusy, setCmtBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    setKudoed(!!post.kudoedByMe);
+    setKudosCount(Number(post.kudosCount || 0));
+    setCommentsCount(Number(post.commentsCount || 0));
+  }, [post.id, post.kudoedByMe, post.kudosCount, post.commentsCount]);
+  const isMine = currentUserId && post.userId === currentUserId;
+  const author = post.author || {};
+  const title = String(post.title || "Workout").replace(/^🏋️\s*/, "");
+  const stats = workoutStats(post.workout, post.durationMin);
+  const duration = Number(post.durationMin || 0) || stats.totalMinutes;
+  const volume = Number(post.totalVolume || 0) || stats.totalVolume;
+  const totalSets = Number(post.totalSets || 0) || stats.totalSets;
+  const prs = Array.isArray(post.prs) ? post.prs : [];
+  const prCount = Number(post.prCount || 0) || prs.length;
+  const prSet = new Set(prs.map((p) => String(p && p.exercise || "").trim().toLowerCase()));
+  const exercises = post.workout && Array.isArray(post.workout.ex) ? post.workout.ex : [];
+  const kindIcon = WORKOUT_KINDS[workoutKind({ workout: post.workout })][0];
+  const when = relTime(new Date(post.doneAt || post.createdAt).getTime());
+  const toggleKudo = async () => {
+    const prevK = kudoed, prevC = kudosCount;
+    setKudoed(!prevK);
+    setKudosCount(Math.max(0, prevC + (prevK ? -1 : 1)));
+    try {
+      const res = await Feed.toggleKudo(post.id);
+      if (res) {
+        setKudoed(!!res.kudoed);
+        setKudosCount(Number(res.kudosCount || 0));
+      }
+    } catch {
+      setKudoed(prevK);
+      setKudosCount(prevC);
+    }
+  };
+  const toggleComments = async () => {
+    const next = !showComments;
+    setShowComments(next);
+    if (next && comments === null) {
+      try {
+        const res = await Feed.listComments(post.id);
+        setComments(res && res.comments || []);
+      } catch {
+        setComments([]);
+      }
+    }
+  };
+  const submitComment = async (e) => {
+    e.preventDefault();
+    const body = cmtDraft.trim();
+    if (!body || cmtBusy) return;
+    setCmtBusy(true);
+    try {
+      const res = await Feed.addComment(post.id, body);
+      if (res && res.comment) {
+        setComments((list) => [...list || [], res.comment]);
+        setCommentsCount((n) => n + 1);
+      }
+      setCmtDraft("");
+    } catch {
+    } finally {
+      setCmtBusy(false);
+    }
+  };
+  const removeComment = async (id) => {
+    try {
+      await Feed.deleteComment(id);
+      setComments((list) => (list || []).filter((c) => c.id !== id));
+      setCommentsCount((n) => Math.max(0, n - 1));
+    } catch {
+    }
+  };
+  const switchVis = async (nextVis) => {
+    setMenuOpen(false);
+    try {
+      const res = await Feed.updateVisibility(post.id, nextVis);
+      if (onUpdated && res && res.post) onUpdated(res.post);
+    } catch {
+    }
+  };
+  const deletePost = async () => {
+    setMenuOpen(false);
+    try {
+      await Feed.deletePost(post.id);
+      if (onDeleted) onDeleted(post.id);
+    } catch {
+    }
+  };
+  const savePlan = () => {
+    if (onSavePlan) onSavePlan(post);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
+  };
+  return /* @__PURE__ */ React.createElement("article", { className: "panel feed-card" }, /* @__PURE__ */ React.createElement("div", { className: "feed-head" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "feed-who", onClick: () => author.handle && onOpenProfile && onOpenProfile(author.handle), disabled: !author.handle }, /* @__PURE__ */ React.createElement("span", { className: "avatar", "aria-hidden": "true" }, initialsOf(author.displayName || author.handle)), /* @__PURE__ */ React.createElement("span", { className: "feed-who-t" }, /* @__PURE__ */ React.createElement("b", null, author.displayName || "Athlete"), /* @__PURE__ */ React.createElement("small", null, author.handle ? `@${author.handle}` : "", author.handle && when ? " · " : "", when))), /* @__PURE__ */ React.createElement(Tag, null, post.visibility === "public" ? "Public" : post.visibility === "private" ? "Private" : "Followers"), isMine && /* @__PURE__ */ React.createElement("div", { style: { position: "relative" } }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "ibtn", "aria-label": "Post options", "aria-expanded": menuOpen, onClick: () => setMenuOpen((o) => !o) }, /* @__PURE__ */ React.createElement(Ico, { n: "more" })), menuOpen && /* @__PURE__ */ React.createElement("div", { className: "menu glass", style: { position: "absolute", right: 0, top: 44, zIndex: 50 } }, post.visibility !== "public" && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => switchVis("public") }, /* @__PURE__ */ React.createElement(Ico, { n: "globe", s: 18 }), "Make Public"), post.visibility !== "followers" && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => switchVis("followers") }, /* @__PURE__ */ React.createElement(Ico, { n: "feed", s: 18 }), "Make Followers-only"), post.visibility !== "private" && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => switchVis("private") }, /* @__PURE__ */ React.createElement(Ico, { n: "lock", s: 18 }), "Make Private"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "late", onClick: deletePost }, /* @__PURE__ */ React.createElement(Ico, { n: "trash", s: 18 }), "Delete post")))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "feed-title" }, /* @__PURE__ */ React.createElement(Ico, { n: kindIcon, s: 18 }), title), post.caption && /* @__PURE__ */ React.createElement("div", { className: "feed-cap", style: { marginTop: 4 } }, post.caption)), /* @__PURE__ */ React.createElement("div", { className: "feed-stats" }, duration > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Duration"), /* @__PURE__ */ React.createElement("b", null, duration, " min")), volume > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Volume"), /* @__PURE__ */ React.createElement("b", null, fmtVol(volume), " ", WORKOUT_UNIT)), stats.totalKm > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Distance"), /* @__PURE__ */ React.createElement("b", null, stats.totalKm, " km")), totalSets > 0 && /* @__PURE__ */ React.createElement("div", { className: "feed-stat" }, /* @__PURE__ */ React.createElement("small", null, "Sets"), /* @__PURE__ */ React.createElement("b", null, totalSets)), prCount > 0 && /* @__PURE__ */ React.createElement(Tag, { tone: "now" }, /* @__PURE__ */ React.createElement(Ico, { n: "trophy", s: 13 }), " ", prCount, " PR", prCount === 1 ? "" : "s")), /* @__PURE__ */ React.createElement("div", { className: "feed-ex" }, !expanded ? /* @__PURE__ */ React.createElement(React.Fragment, null, exercises.slice(0, 3).map((e, k) => /* @__PURE__ */ React.createElement("div", { key: k, className: "feed-ex-row" }, /* @__PURE__ */ React.createElement("span", { className: "feed-ex-name" }, /* @__PURE__ */ React.createElement("span", null, e.n), prSet.has(e.n.trim().toLowerCase()) && /* @__PURE__ */ React.createElement(Tag, { tone: "now" }, "PR")), /* @__PURE__ */ React.createElement("span", { className: "feed-ex-sets" }, bestSetText(e.sets)))), (exercises.length > 3 || exercises.some((e) => e.sets.length > 1)) && /* @__PURE__ */ React.createElement("button", { type: "button", className: "link", style: { alignSelf: "flex-start", minHeight: 32, fontSize: 14 }, onClick: () => setExpanded(true) }, exercises.length > 3 ? `Show all ${exercises.length} exercises` : "Show all sets")) : /* @__PURE__ */ React.createElement(React.Fragment, null, exercises.map((e, k) => /* @__PURE__ */ React.createElement("div", { key: k, className: "feed-ex-all" }, /* @__PURE__ */ React.createElement("div", { className: "feed-ex-name" }, /* @__PURE__ */ React.createElement("span", null, e.n), prSet.has(e.n.trim().toLowerCase()) && /* @__PURE__ */ React.createElement(Tag, { tone: "now" }, "PR")), /* @__PURE__ */ React.createElement("div", { className: "meta" }, e.sets.map(workoutSetText).join(", ")))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "link", style: { alignSelf: "flex-start", minHeight: 32, fontSize: 14 }, onClick: () => setExpanded(false) }, "Show less"))), /* @__PURE__ */ React.createElement("div", { className: "feed-acts" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "feed-act" + (kudoed ? " on" : ""), "aria-pressed": kudoed, onClick: toggleKudo }, /* @__PURE__ */ React.createElement(Ico, { n: "heart", s: 16, fill: kudoed }), /* @__PURE__ */ React.createElement("span", null, "Kudos", kudosCount > 0 ? ` ${kudosCount}` : "")), /* @__PURE__ */ React.createElement("button", { type: "button", className: "feed-act", "aria-expanded": showComments, onClick: toggleComments }, /* @__PURE__ */ React.createElement(Ico, { n: "comment", s: 16 }), /* @__PURE__ */ React.createElement("span", null, "Comments", commentsCount > 0 ? ` ${commentsCount}` : "")), /* @__PURE__ */ React.createElement("button", { type: "button", className: "feed-act push" + (saved ? " saved" : ""), onClick: savePlan }, /* @__PURE__ */ React.createElement(Ico, { n: saved ? "check" : "bookmark", s: 16 }), /* @__PURE__ */ React.createElement("span", null, saved ? "Saved!" : "Save as Plan"))), showComments && /* @__PURE__ */ React.createElement("div", { className: "feed-comments" }, comments === null ? /* @__PURE__ */ React.createElement("div", { className: "meta" }, "Loading comments…") : comments.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "meta" }, "No comments yet.") : comments.map((c) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "feed-cmt" }, /* @__PURE__ */ React.createElement("div", { className: "feed-cmt-body" }, /* @__PURE__ */ React.createElement("b", null, c.author && c.author.displayName || "Athlete"), /* @__PURE__ */ React.createElement("span", null, c.body), /* @__PURE__ */ React.createElement("span", { className: "meta", style: { display: "inline", marginLeft: 6, fontSize: 12 } }, relTime(new Date(c.createdAt).getTime()))), (c.userId === currentUserId || isMine) && /* @__PURE__ */ React.createElement("button", { type: "button", className: "ibtn", style: { minWidth: 32, minHeight: 32 }, "aria-label": "Delete comment", onClick: () => removeComment(c.id) }, /* @__PURE__ */ React.createElement(Ico, { n: "trash", s: 15 })))), /* @__PURE__ */ React.createElement("form", { className: "feed-cmt-form", onSubmit: submitComment }, /* @__PURE__ */ React.createElement("input", { className: "in in-sm", value: cmtDraft, onChange: (e) => setCmtDraft(e.target.value), placeholder: "Write a comment…", "aria-label": "Write a comment" }), /* @__PURE__ */ React.createElement("button", { type: "submit", className: "btn btn-pri btn-sm", disabled: cmtBusy || !cmtDraft.trim() }, "Post"))));
+}
+function AthleteSearchSheet({ currentUserId, onOpenProfile, onClose }) {
+  const [q, setQ] = useState("");
+  const [profiles, setProfiles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState("");
+  useEffect(() => {
+    let active = true;
+    const t = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await Feed.searchProfiles(q);
+        if (active) setProfiles(res && res.profiles || []);
+      } catch {
+        if (active) setProfiles([]);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, q ? 180 : 0);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+  const toggleFollow = async (p) => {
+    setBusyId(p.userId);
+    try {
+      if (p.isFollowing) await Feed.unfollow(p.userId);
+      else await Feed.follow(p.userId);
+      setProfiles((list) => list.map((x) => x.userId === p.userId ? { ...x, isFollowing: !p.isFollowing } : x));
+      Feed._emit();
+    } catch {
+    } finally {
+      setBusyId("");
+    }
+  };
+  return /* @__PURE__ */ React.createElement(Sheet, { title: "Find athletes", onClose }, /* @__PURE__ */ React.createElement("input", { type: "search", autoFocus: true, className: "in find", value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search by name or @handle…", "aria-label": "Search athletes" }), loading ? /* @__PURE__ */ React.createElement("div", { className: "meta", style: { padding: "12px 4px" } }, "Searching…") : profiles.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "meta", style: { padding: "12px 4px" } }, "No athletes found.") : /* @__PURE__ */ React.createElement("div", { className: "panel" }, profiles.map((p) => /* @__PURE__ */ React.createElement("div", { key: p.userId, className: "row", style: { alignItems: "center", padding: "8px 14px" } }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "feed-who", onClick: () => p.handle && onOpenProfile(p.handle), disabled: !p.handle }, /* @__PURE__ */ React.createElement("span", { className: "avatar", "aria-hidden": "true" }, initialsOf(p.displayName || p.handle)), /* @__PURE__ */ React.createElement("span", { className: "feed-who-t" }, /* @__PURE__ */ React.createElement("b", null, p.displayName), /* @__PURE__ */ React.createElement("small", null, p.handle ? `@${p.handle} · ` : "", p.workoutCount, " workout", p.workoutCount === 1 ? "" : "s"))), p.userId !== currentUserId && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm " + (p.isFollowing ? "btn-ghost" : "btn-pri"), disabled: busyId === p.userId, onClick: () => toggleFollow(p) }, p.isFollowing ? "Following" : "Follow")))));
+}
+function AthleteProfileSheet({ handle, currentUserId, onSavePlan, onOpenProfile, onClose }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busyFollow, setBusyFollow] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await Feed.getProfile(handle);
+      setData(res);
+    } catch (e) {
+      setError(e && e.message || "Could not load profile.");
+    } finally {
+      setLoading(false);
+    }
+  }, [handle]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const toggleFollow = async () => {
+    if (!data || !data.profile) return;
+    setBusyFollow(true);
+    try {
+      if (data.isFollowing) await Feed.unfollow(data.profile.userId);
+      else await Feed.follow(data.profile.userId);
+      setData((d) => d ? {
+        ...d,
+        isFollowing: !d.isFollowing,
+        stats: { ...d.stats, followers: Math.max(0, (d.stats.followers || 0) + (d.isFollowing ? -1 : 1)) }
+      } : d);
+      Feed._emit();
+    } catch {
+    } finally {
+      setBusyFollow(false);
+    }
+  };
+  const prof = data && data.profile;
+  const stats = data && data.stats || { workouts: 0, totalVolume: 0, followers: 0, following: 0 };
+  const posts = data ? feedClean(data.posts) : [];
+  return /* @__PURE__ */ React.createElement(Sheet, { title: prof ? prof.displayName : `@${handle}`, onClose }, loading ? /* @__PURE__ */ React.createElement("div", { className: "meta" }, "Loading profile…") : error ? /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert" }, error) : prof && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "prof-head" }, /* @__PURE__ */ React.createElement("span", { className: "avatar lg", "aria-hidden": "true" }, initialsOf(prof.displayName || prof.handle)), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 700 } }, prof.displayName), prof.handle && /* @__PURE__ */ React.createElement("div", { className: "meta" }, "@", prof.handle), prof.bio && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, marginTop: 4 } }, prof.bio)), prof.userId !== currentUserId && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm " + (data.isFollowing ? "btn-ghost" : "btn-pri"), disabled: busyFollow, onClick: toggleFollow }, data.isFollowing ? "Following" : "Follow")), /* @__PURE__ */ React.createElement("div", { className: "prof-stats" }, /* @__PURE__ */ React.createElement("div", { className: "prof-stat" }, /* @__PURE__ */ React.createElement("b", null, stats.workouts), /* @__PURE__ */ React.createElement("small", null, "Workouts")), /* @__PURE__ */ React.createElement("div", { className: "prof-stat" }, /* @__PURE__ */ React.createElement("b", null, fmtVol(stats.totalVolume)), /* @__PURE__ */ React.createElement("small", null, WORKOUT_UNIT)), /* @__PURE__ */ React.createElement("div", { className: "prof-stat" }, /* @__PURE__ */ React.createElement("b", null, stats.followers), /* @__PURE__ */ React.createElement("small", null, "Followers")), /* @__PURE__ */ React.createElement("div", { className: "prof-stat" }, /* @__PURE__ */ React.createElement("b", null, stats.following), /* @__PURE__ */ React.createElement("small", null, "Following"))), /* @__PURE__ */ React.createElement("h2", null, "Recent workouts"), posts.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "meta", style: { padding: "0 16px" } }, "No visible workouts yet.") : /* @__PURE__ */ React.createElement("div", { className: "feed-list" }, posts.map((p) => /* @__PURE__ */ React.createElement(
+    FeedPostCard,
+    {
+      key: p.id,
+      post: p,
+      currentUserId,
+      onOpenProfile,
+      onSavePlan,
+      onUpdated: (up) => setData((d) => d ? { ...d, posts: d.posts.map((x) => x.id === up.id ? up : x) } : d),
+      onDeleted: (id) => setData((d) => d ? { ...d, posts: d.posts.filter((x) => x.id !== id) } : d)
+    }
+  )))));
+}
+function FeedView({ currentUserId, onSavePlan }) {
+  const [tab, setTab] = useState("following");
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [profileHandle, setProfileHandle] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await Feed.listFeed({ tab });
+      setPosts(feedClean(res && res.posts));
+    } catch (e) {
+      setError(e && e.message || "Could not load training feed.");
+    } finally {
+      setLoading(false);
+    }
+  }, [tab]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    const onFeed = () => load();
+    window.addEventListener("gtd:feed", onFeed);
+    return () => window.removeEventListener("gtd:feed", onFeed);
+  }, [load]);
+  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "feed-bar" }, /* @__PURE__ */ React.createElement(Seg, { label: "Feed tab", value: tab, onChange: setTab, options: [["following", "Following"], ["discover", "Discover"]] }), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: () => setSearchOpen(true) }, /* @__PURE__ */ React.createElement(Ico, { n: "search", s: 16 }), "Find athletes")), error && /* @__PURE__ */ React.createElement("div", { className: "callout red", role: "alert" }, error), loading && posts.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement(Ico, { n: "feed", s: 44 }), /* @__PURE__ */ React.createElement("b", null, "Loading feed…")) : posts.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement(Ico, { n: "feed", s: 44 }), /* @__PURE__ */ React.createElement("b", null, tab === "following" ? "Your training feed is quiet" : "No public workouts yet"), /* @__PURE__ */ React.createElement("div", null, tab === "following" ? "Finish a workout or follow other athletes to see their sessions here." : "Public workouts from athletes will appear here."), tab === "following" && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "center", gap: 8, marginTop: 16 } }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-pri btn-sm", onClick: () => setSearchOpen(true) }, "Find athletes"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: () => setTab("discover") }, "Browse Discover"))) : /* @__PURE__ */ React.createElement("div", { className: "feed-list" }, posts.map((p) => /* @__PURE__ */ React.createElement(
+    FeedPostCard,
+    {
+      key: p.id,
+      post: p,
+      currentUserId,
+      onOpenProfile: (h) => setProfileHandle(h),
+      onSavePlan,
+      onUpdated: (up) => setPosts((list) => list.map((x) => x.id === up.id ? up : x)),
+      onDeleted: (id) => setPosts((list) => list.filter((x) => x.id !== id))
+    }
+  ))), searchOpen && /* @__PURE__ */ React.createElement(
+    AthleteSearchSheet,
+    {
+      currentUserId,
+      onOpenProfile: (h) => {
+        setSearchOpen(false);
+        setProfileHandle(h);
+      },
+      onClose: () => setSearchOpen(false)
+    }
+  ), profileHandle && /* @__PURE__ */ React.createElement(
+    AthleteProfileSheet,
+    {
+      handle: profileHandle,
+      currentUserId,
+      onSavePlan,
+      onOpenProfile: (h) => setProfileHandle(h),
+      onClose: () => setProfileHandle("")
+    }
+  ));
 }
 ReactDOM.createRoot(document.getElementById("root")).render(/* @__PURE__ */ React.createElement(App, null));

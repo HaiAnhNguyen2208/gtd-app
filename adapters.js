@@ -2,24 +2,254 @@
 // alerts and the Anthropic API. Plain JavaScript, so Babel never has to compile it.
 
 
-// ── Storage: offline-first ────────────────────────────────────
+// ── Storage: offline-first (per-user namespaced when signed in) ──
 // localStorage is the source of truth on every device (instant, works with no server).
+// Blank API_URL keeps `npm run dev` and local sample mode bypassing the auth gate.
+const API_URL = "";
+const AUTH_LS = "gtd_auth_session_v1";
 const LS_KEY  = "gtd_state_v1";     // key name is historical; content is migrated to schema v2 on read
 const LS_ARCH = "gtd_archive_v1";
+const LS_LEGACY_CLAIMED = "gtd_legacy_claimed_v1";
+const STORE_V2_MAP = {
+  gtd_state_v1:         "gtd_state_v2:",
+  gtd_archive_v1:       "gtd_archive_v2:",
+  gtd_workout_draft_v1: "gtd_workout_draft_v2:",
+  gtd_agent_chat_v1:    "gtd_agent_chat_v2:",
+};
 const Store = {
+  _uid: null,
+  setUser(uid) { this._uid = uid || null; },
+  key(base) {
+    if (!this._uid) return base;
+    return (STORE_V2_MAP[base] || (base + ":")) + this._uid;
+  },
   loadLocal() {
-    try { const s = localStorage.getItem(LS_KEY); return s ? migrate(JSON.parse(s)) : null; }
+    try { const s = localStorage.getItem(this.key(LS_KEY)); return s ? migrate(JSON.parse(s)) : null; }
     catch { return null; }
   },
   saveLocal(d) {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch {}
+    try { localStorage.setItem(this.key(LS_KEY), JSON.stringify(d)); } catch {}
   },
+  load()  { return this.loadLocal(); },
+  save(d) { return this.saveLocal(d); },
   loadArchive() {
-    try { const s = localStorage.getItem(LS_ARCH); const a = s ? JSON.parse(s) : []; return Array.isArray(a) ? a : []; }
+    try { const s = localStorage.getItem(this.key(LS_ARCH)); const a = s ? JSON.parse(s) : []; return Array.isArray(a) ? a : []; }
     catch { return []; }
   },
   saveArchive(a) {
-    try { localStorage.setItem(LS_ARCH, JSON.stringify(a)); } catch {}
+    try { localStorage.setItem(this.key(LS_ARCH), JSON.stringify(a)); } catch {}
+  },
+  hasUnclaimedLegacy() {
+    if (!this._uid) return false;
+    try {
+      return !!localStorage.getItem(LS_KEY)
+        && !localStorage.getItem(this.key(LS_KEY))
+        && !localStorage.getItem(LS_LEGACY_CLAIMED);
+    } catch { return false; }
+  },
+  claimLegacy() {
+    if (!this._uid) return null;
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return null;
+      const state = migrate(JSON.parse(raw));
+      localStorage.setItem(this.key(LS_KEY), JSON.stringify(state));
+      const rawArch = localStorage.getItem(LS_ARCH);
+      if (rawArch && !localStorage.getItem(this.key(LS_ARCH))) {
+        localStorage.setItem(this.key(LS_ARCH), rawArch);
+      }
+      localStorage.setItem(LS_LEGACY_CLAIMED, String(this._uid));
+      return state;
+    } catch { return null; }
+  },
+  dismissLegacy() {
+    try { localStorage.setItem(LS_LEGACY_CLAIMED, "dismissed"); } catch {}
+  },
+};
+
+// ── Cadence API Auth (zero-ops SQLite server) ────────────────
+const Auth = {
+  url() {
+    const override = typeof window !== "undefined" ? window.__CADENCE_API_URL : "";
+    return String(override || API_URL || "").replace(/\/+$/, "");
+  },
+  available() { return !!this.url(); },
+  session() {
+    try {
+      const s = JSON.parse(localStorage.getItem(AUTH_LS));
+      return s && s.token && s.user && s.user.id ? s : null;
+    } catch { return null; }
+  },
+  token()   { const s = this.session(); return s ? s.token : ""; },
+  user()    { const s = this.session(); return s ? s.user : null; },
+  profile() { const s = this.session(); return s ? (s.profile || null) : null; },
+  _save(sess) {
+    try {
+      if (sess) localStorage.setItem(AUTH_LS, JSON.stringify(sess));
+      else localStorage.removeItem(AUTH_LS);
+    } catch {}
+    if (typeof window !== "undefined" && window.dispatchEvent && typeof Event !== "undefined") {
+      window.dispatchEvent(new Event("gtd:auth"));
+    }
+  },
+  async _req(path, opts) {
+    const base = this.url();
+    if (!base) throw new Error("API is not configured.");
+    const o = opts || {};
+    const tok = this.token();
+    const headers = {
+      "Content-Type": "application/json",
+      ...(tok ? { Authorization: "Bearer " + tok } : {}),
+      ...(o.headers || {}),
+    };
+    const res = await fetch(base + path, { cache: "no-store", ...o, headers });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      if (res.status === 401 && tok) this.signOut();
+      const msg = (data && (data.error || data.message)) || ("Request failed (" + res.status + ").");
+      const err = new Error(msg);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  },
+  async signup(email, password, displayName) {
+    const sess = await this._req("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({ email, password, displayName }),
+    });
+    this._save(sess);
+    Store.setUser(sess && sess.user ? sess.user.id : null);
+    CloudStore.reset();
+    return sess;
+  },
+  async login(email, password) {
+    const sess = await this._req("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    this._save(sess);
+    Store.setUser(sess && sess.user ? sess.user.id : null);
+    CloudStore.reset();
+    return sess;
+  },
+  async refreshMe() {
+    const res = await this._req("/api/auth/me");
+    const cur = this.session();
+    if (cur && res) {
+      const next = {
+        ...cur,
+        user: res.user || cur.user,
+        profile: res.profile !== undefined ? res.profile : cur.profile,
+      };
+      this._save(next);
+      return next;
+    }
+    return res;
+  },
+  updateStoredProfile(profile) {
+    const cur = this.session();
+    if (!cur) return null;
+    const next = { ...cur, profile };
+    this._save(next);
+    return next;
+  },
+  signOut() {
+    this._save(null);
+    Store.setUser(null);
+    CloudStore.reset();
+  },
+};
+
+// ── CloudStore: per-user SQLite sync with never-write-blind ──
+const CloudStore = {
+  _updatedAt: null,
+  _readDone: false,
+  _archUpdatedAt: null,
+  _archReadDone: false,
+  enabled() { return Auth.available() && !!Auth.session(); },
+  reset() {
+    this._updatedAt = null;
+    this._readDone = false;
+    this._archUpdatedAt = null;
+    this._archReadDone = false;
+  },
+  async pull() {
+    if (!this.enabled()) return null;
+    try {
+      const data = await Auth._req("/api/state");
+      this._updatedAt = data && data.updatedAt != null ? data.updatedAt : null;
+      this._readDone = true;
+      return data && data.state != null ? migrate(data.state) : fresh();
+    } catch { return null; }
+  },
+  async push(state, retry = true) {
+    if (!this.enabled()) return { ok: false };
+    try {
+      if (!this._readDone && retry) {
+        const remote = await this.pull();
+        if (!remote) return { ok: false };
+        const merged = mergeStates(state, remote);
+        const res = await this.push(merged, false);
+        return res.ok ? { ok: true, merged } : { ok: false };
+      }
+      if (!this._readDone) return { ok: false };
+      const res = await Auth._req("/api/state", {
+        method: "PUT",
+        body: JSON.stringify({ state, expectedUpdatedAt: this._updatedAt }),
+      });
+      if (res && res.updatedAt != null) this._updatedAt = res.updatedAt;
+      return { ok: true };
+    } catch (err) {
+      if (err && err.status === 409 && retry) {
+        const remote = err.data && err.data.state != null ? migrate(err.data.state) : await this.pull();
+        if (!remote) return { ok: false };
+        if (err.data && err.data.updatedAt != null) this._updatedAt = err.data.updatedAt;
+        const merged = mergeStates(state, remote);
+        const res = await this.push(merged, false);
+        return res.ok ? { ok: true, merged } : { ok: false };
+      }
+      return { ok: false };
+    }
+  },
+  async pullArchive() {
+    if (!this.enabled()) return null;
+    try {
+      const data = await Auth._req("/api/archive");
+      this._archUpdatedAt = data && data.updatedAt != null ? data.updatedAt : null;
+      this._archReadDone = true;
+      return data && Array.isArray(data.archive) ? data.archive : [];
+    } catch { return null; }
+  },
+  async pushArchive(archive, retry = true) {
+    if (!this.enabled()) return { ok: false };
+    try {
+      if (!this._archReadDone && retry) {
+        const remote = await this.pullArchive();
+        if (!remote) return { ok: false };
+        const merged = mergeArchive(archive, remote);
+        const res = await this.pushArchive(merged, false);
+        return res.ok ? { ok: true, merged } : { ok: false };
+      }
+      if (!this._archReadDone) return { ok: false };
+      const res = await Auth._req("/api/archive", {
+        method: "PUT",
+        body: JSON.stringify({ archive, expectedUpdatedAt: this._archUpdatedAt }),
+      });
+      if (res && res.updatedAt != null) this._archUpdatedAt = res.updatedAt;
+      return { ok: true };
+    } catch (err) {
+      if (err && err.status === 409 && retry) {
+        const remote = err.data && Array.isArray(err.data.archive) ? err.data.archive : await this.pullArchive();
+        if (!remote) return { ok: false };
+        if (err.data && err.data.updatedAt != null) this._archUpdatedAt = err.data.updatedAt;
+        const merged = mergeArchive(archive, remote);
+        const res = await this.pushArchive(merged, false);
+        return res.ok ? { ok: true, merged } : { ok: false };
+      }
+      return { ok: false };
+    }
   },
 };
 // ── OneDrive (Microsoft Graph) — optional cloud remote ───────

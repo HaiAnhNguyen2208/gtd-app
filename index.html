@@ -538,6 +538,66 @@
       font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; font-weight:600; color:var(--ink);
     }
 
+    /* ── AuthGate & Profile Onboarding ── */
+    .auth-page{ min-height:100vh; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:24px 16px;
+                background:linear-gradient(var(--glow),transparent) no-repeat 0 0/100% 320px, var(--bg); }
+    .auth-card{ width:100%; max-width:420px; display:flex; flex-direction:column; gap:16px; }
+    .auth-brand{ text-align:center; }
+    .auth-brand h1{ font-size:32px; font-weight:700; letter-spacing:-.6px; margin-bottom:4px; }
+    .auth-brand p{ font-size:15px; color:var(--muted); }
+    .auth-card .seg{ width:100%; }
+    .auth-card .panel{ padding:4px 0; }
+    .auth-foot{ text-align:center; font-size:14px; color:var(--muted); }
+
+    /* ── Social Training Feed (Lyfta-style) ── */
+    .feed-bar{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
+    .feed-bar .seg{ margin-bottom:0; }
+    .feed-list{ display:flex; flex-direction:column; gap:16px; }
+    .feed-card{ padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+    .feed-head{ display:flex; align-items:center; gap:12px; }
+    .avatar{ width:40px; height:40px; border-radius:50%; flex-shrink:0; display:grid; place-items:center;
+             background:var(--accent-soft); color:var(--accent); font-size:15px; font-weight:700; letter-spacing:-.3px; text-transform:uppercase; }
+    .avatar.lg{ width:56px; height:56px; font-size:20px; }
+    .feed-who{ flex:1; min-width:0; background:none; border:none; padding:0; text-align:left; cursor:pointer; display:flex; align-items:center; gap:12px; }
+    .feed-who-t{ min-width:0; }
+    .feed-who-t b{ display:block; font-size:15px; font-weight:650; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .feed-who-t small{ display:block; font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .feed-title{ font-size:18px; font-weight:650; line-height:1.3; color:var(--ink); display:flex; align-items:center; gap:8px; }
+    .feed-title .ico{ color:var(--accent); }
+    .feed-cap{ font-size:15px; line-height:1.45; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
+    .feed-stats{ display:flex; flex-wrap:wrap; gap:8px 16px; padding:10px 14px; border-radius:16px; background:var(--fill); align-items:center; }
+    .feed-stat{ display:flex; flex-direction:column; min-width:60px; }
+    .feed-stat small{ font-size:12px; color:var(--muted); }
+    .feed-stat b{ font-size:15px; font-weight:650; color:var(--ink); font-variant-numeric:tabular-nums; }
+    .feed-ex{ display:flex; flex-direction:column; gap:6px; }
+    .feed-ex-row{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; font-size:14px; line-height:1.4; }
+    .feed-ex-name{ color:var(--ink); font-weight:500; display:inline-flex; align-items:center; gap:6px; min-width:0; }
+    .feed-ex-sets{ color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; flex-shrink:0; }
+    .feed-ex-all{ display:flex; flex-direction:column; gap:2px; padding:6px 0; border-top:1px solid var(--line); }
+    .feed-ex-all:first-child{ border-top:none; padding-top:0; }
+    .feed-acts{ display:flex; align-items:center; gap:6px; padding-top:8px; border-top:1px solid var(--line); flex-wrap:wrap; }
+    .feed-act{ display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 12px; border:none; border-radius:18px;
+               background:var(--fill); color:var(--ink); font-size:14px; font-weight:600; cursor:pointer; transition:transform .15s var(--ease), background .15s; }
+    .feed-act:hover{ background:var(--fill-2); }
+    .feed-act:active{ transform:scale(.95); }
+    .feed-act.on{ background:var(--now-soft); color:var(--now); }
+    .feed-act.saved{ background:var(--ok-soft); color:var(--ok); }
+    .feed-act.push{ margin-left:auto; }
+    .feed-comments{ display:flex; flex-direction:column; gap:8px; padding-top:10px; border-top:1px solid var(--line); }
+    .feed-cmt{ display:flex; align-items:flex-start; gap:8px; font-size:14px; line-height:1.4; }
+    .feed-cmt-body{ flex:1; min-width:0; overflow-wrap:anywhere; }
+    .feed-cmt-body b{ font-weight:600; margin-right:6px; }
+    .feed-cmt-form{ display:flex; gap:8px; align-items:center; }
+    .feed-cmt-form .in{ background:var(--fill); }
+    .prof-head{ display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+    .prof-stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:16px; text-align:center; }
+    .prof-stat{ background:var(--surface); border-radius:16px; padding:10px 6px; }
+    .prof-stat b{ display:block; font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .prof-stat small{ font-size:12px; color:var(--muted); }
+    .vis-pills{ display:flex; gap:6px; }
+    .vis-pills button{ flex:1; min-height:40px; border:none; border-radius:14px; background:var(--fill); color:var(--ink); font-size:14px; font-weight:600; cursor:pointer; }
+    .vis-pills button.on{ background:var(--accent); color:var(--on-accent); }
+
     @media (prefers-reduced-motion:reduce){ *, *::before, *::after{ animation:none !important; transition:none !important; } }
   </style>
 </head>

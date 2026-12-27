@@ -81,11 +81,12 @@ function release(dir, source, undone) {
 }
 function back(want) {
   const n = versionOf(fromCommit("HEAD")), target = want ? +String(want).replace(/^v/i, "") : 0;
-  if (want && !(target > 0 && target < n)) throw new Error(`Give a version below the live v${n}.`);
+  if (want && !(target > 0 && target <= n)) throw new Error(`Give a version up to the live v${n}.`);
   const passed = [fromCommit("HEAD"), ...takenBack()];   // blank steps further back each time, never to one already left
   for (const c of git("log", "--first-parent", "--format=%H", "--", "sw.js").toString().trim().split("\n")) {
     let site, v; try { site = fromCommit(c); v = versionOf(site); } catch { continue; }
     if (want ? v !== target : v >= n || passed.some(p => same(site, p))) continue;
+    if (v === n) { commit(site, n + 1, `v${n + 1}: v${n} again`); return say(`v${n + 1} goes live, the same as v${n}.`); }   // to publish it once more
     commit(site, n + 1, `v${n + 1}: back to v${v}\n\nTaken-back: ${git("rev-parse", "HEAD").toString().trim()}`);
     return say(`v${n + 1} goes live with the files of v${v}, replacing v${n}. Now undo the change in the source, or it comes back with a later release.`);
   }

@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v67";
+const APP_VERSION = "v68";
 const LAUNCH = readLaunchIntent();
 const GCAL_BACK = GCal.takeReturn();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };

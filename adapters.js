@@ -381,10 +381,17 @@ const WidgetBridge = {
 // shortcut: a hidden browser tab's timers are throttled, so its alert can be up to a minute late; Web Push would fix that but needs a server.
 const POMO_LS = "gtd_pomo_v1";
 const POMO_RED = "#b91c1c", POMO_GREEN = "#166534";   // work, break
-// Three notes going up. notes: [starts at (s), Hz, loudness, fades over (s)]; partials: [times the Hz, share of the loudness, share of the fade]
+// The timer's two sounds, soft on purpose: beeps read as an error. A piano-like chord, one note at a time, ends a session.
+// Water drops end a break and a rest between sets. Starting anything is silent.
+// notes: [starts at (s), Hz, loudness, fades over (s)]; partials: [times the Hz, share of the loudness, share of the fade];
+// glide: [times the Hz it rises to, over (s)]
 const SESSION_SOUND = {
-  notes: [[0, 523.25, .34, .55], [.18, 659.25, .34, .55], [.36, 783.99, .4, .9]],
-  partials: [[1, 1, 1], [2, .25, .5], [3, .08, .3]],
+  notes: [[0, 261.63, .37, .9], [.22, 329.63, .37, .9], [.44, 392, .37, .9], [.66, 493.88, .32, .9]],
+  partials: [[1, 1, 1], [2, .35, .62], [3, .15, .46], [4, .06, .38]], attack: .006,
+};
+const BREAK_SOUND = {
+  notes: [[0, 480, .7, .07], [.28, 620, .63, .07], [.62, 540, .56, .07]],
+  partials: [[1, 1, 1]], attack: .004, glide: [1.9, .09],
 };
 const Pomo = {
   load() { try { return JSON.parse(localStorage.getItem(POMO_LS)); } catch { return null; } },
@@ -435,27 +442,27 @@ const Pomo = {
       if (window.GTDDesktop && GTDDesktop.icon) GTDDesktop.icon(url, left, color === POMO_RED ? "error" : "normal");
     } catch {}
   },
-  // The end of a session has a sound of its own; the end of a break or of a rest between sets keeps the beeps.
+  // session: the end of a session. Otherwise a break, or a rest between sets, is over.
   alert(body, session) {
+    let heard = false;
     try {
-      const a = this._audio(), t0 = a.currentTime;
-      const tone = (at, hz, gain, secs, fade) => {
-        const o = a.createOscillator(), g = a.createGain(), t = t0 + at;
-        o.frequency.value = hz;
-        if (fade) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .005); g.gain.setTargetAtTime(0, t + .005, secs); }
-        else g.gain.value = gain;
+      const a = this._audio(), t0 = a.currentTime, { notes, partials, attack, glide } = session ? SESSION_SOUND : BREAK_SOUND;
+      for (const [at, hz, gain, secs] of notes) for (const [ratio, level, length] of partials) {
+        const o = a.createOscillator(), g = a.createGain(), t = t0 + at, fade = secs * length;
+        o.frequency.setValueAtTime(hz * ratio, t);
+        if (glide) o.frequency.linearRampToValueAtTime(hz * ratio * glide[0], t + glide[1]);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain * level, t + attack); g.gain.setTargetAtTime(0, t + attack, fade);
         o.connect(g).connect(a.destination);
-        o.start(t); o.stop(t + (fade ? secs * 6 : secs));
-      };
-      if (session) for (const [at, hz, gain, secs] of SESSION_SOUND.notes)
-        for (const [ratio, level, length] of SESSION_SOUND.partials) tone(at, hz * ratio, gain * level, secs * length, true);
-      else for (const at of [0, .3, .6]) tone(at, 880, .2, .15);
+        o.start(t); o.stop(t + attack + fade * 6);
+      }
+      heard = a.state === "running";
     } catch {}
     try { navigator.vibrate && navigator.vibrate([200,100,200]); } catch {}
     try {
-      // via the service worker: `new Notification()` throws on Android Chrome
+      // via the service worker: `new Notification()` throws on Android Chrome.
+      // silent: Windows would lay its own ding over the sound above. Only when the page couldn't play does the system ring.
       if (window.Notification && Notification.permission === "granted")
-        navigator.serviceWorker.ready.then(r => r.showNotification("Cadence", { body, tag:"gtd-pomo", renotify:true, icon:"static/icons/icon-192.png" })).catch(()=>{});
+        navigator.serviceWorker.ready.then(r => r.showNotification("Cadence", { body, tag:"gtd-pomo", renotify:true, silent:heard, icon:"static/icons/icon-192.png" })).catch(()=>{});
     } catch {}
   },
 };

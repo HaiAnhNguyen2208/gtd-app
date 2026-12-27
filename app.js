@@ -2,7 +2,7 @@
 const { useState, useEffect, useCallback } = React;
 // Stamped at deploy, together with CACHE in sw.js. Shown in the
 // sidebar footer so you can tell at a glance which build a device is running.
-const APP_VERSION = "v62";
+const APP_VERSION = "v63";
 // ── App ───────────────────────────────────────────────────────
 // Read once at load, before the first render: the parse strips the query string,
 // so calling it from a component (which React may render twice) would lose it.

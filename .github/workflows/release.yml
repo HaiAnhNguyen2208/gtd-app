@@ -20,7 +20,7 @@ jobs:
         run: |
           if [ -z "$KEY" ]; then echo "::error::SOURCE_KEY isn't set yet. See DEVELOPING.md in the source, 'Settings only the owner can change'."; exit 1; fi
       - uses: actions/checkout@v7
-        with: { repository: HaiAnhNguyen2208/cadence, ref: calmer-timer-sounds, ssh-key: "${{ secrets.SOURCE_KEY }}", persist-credentials: false }
+        with: { repository: HaiAnhNguyen2208/cadence, ref: master, ssh-key: "${{ secrets.SOURCE_KEY }}", persist-credentials: false }
       - id: source
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7

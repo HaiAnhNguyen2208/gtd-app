@@ -2,7 +2,7 @@
 const { useState, useEffect, useCallback } = React;
 // Stamped at deploy, together with CACHE in sw.js. Shown in the
 // sidebar footer so you can tell at a glance which build a device is running.
-const APP_VERSION = "v64";
+const APP_VERSION = "v65";
 // ── App ───────────────────────────────────────────────────────
 // Read once at load, before the first render: the parse strips the query string,
 // so calling it from a component (which React may render twice) would lose it.
@@ -960,7 +960,7 @@ function App() {
                     "Cadence ",
                     APP_VERSION))),
         React.createElement("div", { className: "app-main", ref: mainRef },
-            React.createElement("div", { className: "main-body", key: active, onScroll: e => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 4) },
+            React.createElement("div", { className: "main-body" + (active === "calendar" ? " roomy" : ["today", "review", "chat"].includes(active) ? "" : " narrow"), key: active, onScroll: e => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 4) },
                 React.createElement("header", { className: "main-head" },
                     React.createElement("div", { className: "titles" },
                         active === "today" && React.createElement("small", null, new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")),
@@ -995,7 +995,7 @@ function App() {
                     React.createElement("select", { value: timeF, onChange: e => setTimeF(e.target.value), title: "Filter by time available", "aria-label": "Time available", className: "chip" + (timeF !== "all" ? " on" : "") },
                         React.createElement("option", { value: "all" }, "Any time"),
                         TIMES.map(t => React.createElement("option", { key: t, value: t }, t))))),
-                React.createElement("div", { className: active === "chat" ? "fills" : active === "today" || active === "calendar" || active === "review" ? "" : "col" },
+                React.createElement("div", { className: active === "chat" ? "fills" : active === "calendar" ? "cal-page" : active === "today" || active === "review" ? "" : "col" },
                     searchable && ((items[active] || []).length > 5 || q) && (React.createElement("input", { type: "search", className: "in find", value: q, onChange: e => setQ(e.target.value), placeholder: "Search " + META[active].label + "…", "aria-label": "Search " + META[active].label })),
                     active === "today" ? (React.createElement(TodayView, { items: items, google: google, archive: archive, todayISO: todayISO, pnameOf: pnameOf, reviewDue: reviewDue, onComplete: (list, item) => setComplCand({ list, item }), onToggleFocus: toggleFocus, onStartPomo: canStartPomo ? startPomo : null, onEdit: (list, item) => setEditCand({ list, item }), onGoto: go })) : active === "calendar" ? (React.createElement(CalendarView, { items: items, google: google, pnameOf: pnameOf, onComplete: (list, item) => setComplCand({ list, item }), onEdit: (list, item) => setEditCand({ list, item }), onGoto: go })) : active === "workout" ? (React.createElement(WorkoutView, { items: items, archive: archive, onPlans: p => upd({ ...itemsRef.current, workoutPlans: p }), onFinish: it => { const cur = itemsRef.current; upd({ ...cur, done: [it, ...(cur.done || [])] }); } })) : active === "chat" ? (renderChat(false)) : active === "review" ? (renderReview(go)) : active === "projects" ? (shown.length === 0
                         ? React.createElement(EmptyState, { list: "projects" })
@@ -1314,7 +1314,6 @@ function TodayView({ items, google, archive, todayISO, pnameOf, reviewDue, onCom
         React.createElement("div", { className: "home-main" },
             React.createElement(TrainingCard, { items: items, archive: archive, onOpen: () => onGoto("workout") }),
             React.createElement(PhoneCalendarCard, { items: items }),
-            React.createElement(GoogleDay, { google: google, onMore: () => onGoto("calendar") }),
             React.createElement("section", { "aria-label": "Tasks" },
                 React.createElement("h2", null, "Tasks"),
                 rows.length > 0 && (React.createElement("div", { className: "panel" }, rows.map(i => (React.createElement("div", { className: "row", key: i.id },
@@ -1334,6 +1333,7 @@ function TodayView({ items, google, archive, todayISO, pnameOf, reviewDue, onCom
                         " in Inbox"),
                     React.createElement("button", { className: "link", onClick: () => onGoto("next") }, "Choose from Next")))),
         React.createElement("div", { className: "home-side" },
+            React.createElement(GoogleDay, { google: google, onMore: () => onGoto("calendar") }),
             React.createElement(WeekCard, { items: items, archive: archive, onOpen: () => onGoto("workout") }),
             reviewDue && React.createElement("button", { className: "panel review-line", onClick: () => onGoto("review") },
                 React.createElement("span", { className: "ci now" },
@@ -1446,33 +1446,29 @@ function GoogleDay({ google: g, brief, onMore }) {
     if (now >= g.copy.to)
         return React.createElement(GoogleFoot, { google: g, view: brief ? "next" : "today" });
     const rows = calendarRows(g.copy.events, now, midnight.getTime()), head = rows[0];
+    const from = head && head.gap ? 1 : 0; // the free stretch we are in is already the headline
     const whole = (eventsByDay(g.copy.events.filter(v => v.allDay))[isoDate(now)] || []);
     const line = !head ? "Nothing more today" : head.gap ? (head.e >= midnight.getTime() ? "Free for the rest of today" : `Free until ${clock24(head.e)} · ${fmtSpan(head.e - now)}`)
         : head.s <= now ? `${head.title} until ${clock24(head.e)}` : `${head.title} at ${clock24(head.s)}`;
     if (brief)
         return (React.createElement("div", { className: "gbrief" },
             React.createElement(Ico, { n: "calendar", s: 18 }),
-            React.createElement("span", { className: head && head.gap ? "free" : undefined }, line),
+            React.createElement("b", null, line),
             rows[1] && React.createElement("span", { className: "meta" },
                 "then ",
                 rows[1].gap ? "free " + fmtSpan(rows[1].e - rows[1].s) : rows[1].title)));
-    return (React.createElement("section", { "aria-label": "Google Calendar" },
-        React.createElement("h2", null, line),
-        (whole.length > 0 || rows.some(r => !r.gap)) && React.createElement("div", { className: "panel agenda" },
+    return (React.createElement("section", { "aria-label": "Google Calendar", className: "gday" },
+        React.createElement("div", { className: "panel agenda short" },
+            React.createElement("strong", null, line),
             whole.map((v, k) => React.createElement("div", { key: "d" + k },
                 React.createElement("span", null, "All day"),
-                React.createElement("span", null, v.title))),
-            rows.slice(0, 6).map((r, k) => (React.createElement("div", { key: k, className: r.gap ? "free" : r.s <= now ? "on" : undefined },
-                React.createElement("span", null,
-                    clock24(r.s),
-                    "\u2013",
-                    clock24(r.e)),
-                React.createElement("span", null, r.gap ? "Free " + fmtSpan(r.e - r.s) : r.title)))),
-            rows.length > 6 && React.createElement("button", { className: "link", onClick: onMore },
-                "+",
-                rows.length - 6,
-                " more")),
-        React.createElement(GoogleFoot, { google: g, view: "today" })));
+                React.createElement("span", { title: v.title }, v.title))),
+            rows.slice(from, from + 5).map((r, k) => (React.createElement("div", { key: k, className: r.gap ? "free" : r.s <= now ? "on" : undefined },
+                React.createElement("span", null, r.s <= now ? "Now" : clock24(r.s)),
+                React.createElement("span", { title: r.title }, r.gap ? "Free" : r.title),
+                React.createElement("span", null, fmtSpan(r.e - r.s))))),
+            React.createElement("button", { className: "link", onClick: onMore }, rows.length > from + 5 ? `+${rows.length - from - 5} more today` : "Open Calendar")),
+        (g.err || g.busy || now - g.copy.at > 3600000) && React.createElement(GoogleFoot, { google: g, view: "today" })));
 }
 // Settings: connect, what goes which way, and off.
 function GoogleSettings({ google: g, view }) {
@@ -1668,6 +1664,37 @@ function FloatProcess({ item, total, inbox, onSorted }) {
             small("More…", "Project, waiting for, dates (opens the main window)", () => inbox.more(item)),
             inbox.sort && small("Sort all", "The Agent proposes for the whole inbox; nothing changes until you approve", () => { inbox.sort(); onSorted(); }))));
 }
+// ── DayGrid ───────────────────────────────────────────────────
+// One day of Google's events by the hour: what overlaps stands side by side, and a gap looks like one.
+const HOUR_PX = 60;
+function DayGrid({ iso, events }) {
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(id); }, []);
+    const box = React.useRef(null);
+    const from = new Date(iso + "T00:00").getTime(), next = new Date(from);
+    next.setDate(next.getDate() + 1);
+    const to = next.getTime(), H = 3600000, whole = events.filter(v => v.allDay), rows = dayLanes(events, from, to);
+    // It opens at the day's first start. A night that began the day before doesn't stretch it back to midnight.
+    const starts = rows.filter(r => r.v.s >= from).map(r => r.s), first = starts.length ? Math.min(...starts) : Math.min(...rows.map(r => r.e)) - H;
+    const h0 = Math.max(0, Math.floor((first - from) / H)), h1 = Math.max(h0 + 1, Math.ceil((Math.max(...rows.map(r => r.e)) - from) / H));
+    const at = ms => (ms - from) / H * HOUR_PX - h0 * HOUR_PX, nowAt = at(now), live = now >= from && now < to && nowAt >= 0 && nowAt <= (h1 - h0) * HOUR_PX;
+    useEffect(() => { if (box.current && live)
+        box.current.scrollTop = nowAt - 90; }, []);
+    return (React.createElement("div", { className: "panel dg", ref: box },
+        whole.length > 0 && React.createElement("div", { className: "dg-all" }, whole.map((v, k) => React.createElement("span", { key: k, title: v.title }, v.title))),
+        rows.length > 0 && React.createElement("div", { className: "dg-in", style: { height: (h1 - h0) * HOUR_PX } },
+            Array.from({ length: h1 - h0 + 1 }, (_, k) => React.createElement("small", { key: k, style: { top: k * HOUR_PX } },
+                String((h0 + k) % 24).padStart(2, "0"),
+                ":00")),
+            rows.filter(r => r.e > from + h0 * H).map((r, k) => {
+                const top = Math.max(0, at(r.s)), tall = Math.max(at(Math.max(r.e, r.s + SLOT_MIN)) - top, 15);
+                const time = r.v.s < from ? "until " + clock24(r.v.e) : r.v.e > to ? "from " + clock24(r.v.s) : clock24(r.v.s) + "–" + clock24(r.v.e);
+                return React.createElement("div", { key: k, title: r.v.title + ", " + time, className: "dg-e" + (tall < 42 ? " one" : "") + (r.cols > 1 ? " tight" : "") + (r.v.free ? " free" : "") + (r.v.e <= now ? " past" : r.v.s <= now ? " on" : ""), style: { top, height: tall - 2, left: `calc(50px + (100% - 50px) * ${r.col / r.cols})`, width: `calc((100% - 50px) / ${r.cols} - 3px)`, "--lines": Math.max(1, Math.floor((tall - 24) / 17)) } },
+                    React.createElement("b", null, r.v.title),
+                    React.createElement("span", null, time));
+            }),
+            live && React.createElement("i", { className: "dg-now", style: { top: nowAt } }))));
+}
 // ── CalendarView ──────────────────────────────────────────────
 // A cross-list month grid of every dated item (next/waiting/projects/someday).
 // Read-mostly: click a day to inspect its items; complete or jump to the source
@@ -1694,10 +1721,14 @@ function CalendarView({ compact, google: g, items, pnameOf, onComplete, onGoto, 
     const sortKey = x => x._kind === "start" ? "25:00" : (x.dueTime || "24:00");
     Object.values(byDate).forEach(arr => arr.sort((a, b) => sortKey(a).localeCompare(sortKey(b))));
     const events = eventsByDay(g.on && g.copy ? g.copy.events : []); // Google's, shown after the tasks and never mixed into them
+    const month = isoDate(cursor).slice(0, 8);
+    const usual = routines(Object.fromEntries(Object.entries(events).filter(([d]) => d.startsWith(month))));
     const y = cursor.getFullYear(), mo = cursor.getMonth();
     const startDow = (new Date(y, mo, 1).getDay() + 6) % 7; // Monday-first
     const daysInMonth = new Date(y, mo + 1, 0).getDate();
     const cells = [...Array(startDow).fill(null), ...Array.from({ length: daysInMonth }, (_, d) => new Date(y, mo, d + 1))];
+    while (cells.length % 7)
+        cells.push(null);
     const stepMonth = n => setCursor(new Date(y, mo + n, 1));
     const goToday = () => { setCursor(new Date(today.getFullYear(), today.getMonth(), 1)); setSelected(todayISO); };
     const selItems = byDate[selected] || [], selEvents = events[selected] || [];
@@ -1705,31 +1736,36 @@ function CalendarView({ compact, google: g, items, pnameOf, onComplete, onGoto, 
     const mark = (i, iso) => i._kind === "start" ? "start" : iso < todayISO ? "od" : i._list; // a start day in the past isn't overdue
     return (React.createElement("div", { className: compact ? undefined : "cal-wrap" },
         React.createElement("div", { className: "panel cal" + (dots ? " small" : "") },
-            React.createElement("div", { className: "tcal-h", style: { marginBottom: 4 } },
-                React.createElement("button", { onClick: () => stepMonth(-1), className: "ibtn", title: "Previous month", "aria-label": "Previous month" },
-                    React.createElement(Ico, { n: "back" })),
+            React.createElement("div", { className: "tcal-h" },
                 React.createElement("strong", null, cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })),
-                React.createElement("span", { style: { display: "flex", alignItems: "center" } },
+                React.createElement("span", null,
                     (selected !== todayISO || cursor.getMonth() !== today.getMonth() || y !== today.getFullYear()) && React.createElement("button", { onClick: goToday, className: "link" }, "Today"),
+                    React.createElement("button", { onClick: () => stepMonth(-1), className: "ibtn", title: "Previous month", "aria-label": "Previous month" },
+                        React.createElement(Ico, { n: "back" })),
                     React.createElement("button", { onClick: () => stepMonth(1), className: "ibtn", title: "Next month", "aria-label": "Next month" },
                         React.createElement(Ico, { n: "chev" })))),
-            React.createElement("div", { className: "cal-g" },
+            React.createElement("div", { className: "cal-g", style: { "--weeks": cells.length / 7 } },
                 WEEKDAYS.map(w => React.createElement("small", { key: w }, w)),
                 cells.map((d, idx) => {
                     if (!d)
                         return React.createElement("div", { key: idx });
-                    const iso = isoDate(d), list = byDate[iso] || [], evs = events[iso] || [], room = Math.max(0, 3 - list.length), over = list.length + evs.length - 3;
-                    return (React.createElement("button", { key: idx, onClick: () => setSelected(iso), "aria-pressed": iso === selected, className: "cal-d" + (iso === todayISO ? " today" : "") + (iso === selected ? " on" : ""), "aria-label": d.toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + (list.length ? `, ${list.length} item${list.length > 1 ? "s" : ""}` : "") + (evs.length ? `, ${evs.length} event${evs.length > 1 ? "s" : ""}` : "") },
+                    const iso = isoDate(d), list = byDate[iso] || [], evs = events[iso] || [];
+                    const own = evs.filter(v => !usual.has(habit(v))), room = Math.max(0, 3 - list.length), over = list.length + own.length - 3;
+                    return (React.createElement("button", { key: idx, onClick: () => setSelected(iso), "aria-pressed": iso === selected, className: "cal-d" + (iso === todayISO ? " today" : "") + (iso === selected ? " on" : "") + (list.length + own.length < 3 ? " airy" : ""), "aria-label": d.toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + (list.length ? `, ${list.length} item${list.length > 1 ? "s" : ""}` : "") + (evs.length ? `, ${evs.length} event${evs.length > 1 ? "s" : ""}` : "") },
                         React.createElement("b", null, d.getDate()),
+                        !dots && evs.length > 0 && React.createElement("small", null,
+                            evs.length,
+                            " event",
+                            evs.length > 1 ? "s" : ""),
                         dots ? React.createElement("span", { className: "dots" },
                             list.slice(0, 3).map(i => React.createElement("i", { key: i.id + i._kind, className: mark(i, iso) })),
-                            room > 0 && evs.length > 0 && React.createElement("i", { className: "g" }))
+                            room > 0 && own.length > 0 && React.createElement("i", { className: "g" }))
                             : list.slice(0, 3).map(i => (React.createElement("span", { key: i.id + i._kind, title: (i._kind === "start" ? "Starts: " : "") + i.title, className: mark(i, iso) === "od" ? "late" : "" },
                                 React.createElement("i", { className: mark(i, iso) }),
                                 React.createElement("em", null,
                                     i._kind !== "start" && i.dueTime ? i.dueTime + " " : "",
                                     i.title)))),
-                        !dots && evs.slice(0, room).map((v, k) => React.createElement("span", { key: "g" + k, title: v.title, className: "g" },
+                        !dots && own.slice(0, room).map((v, k) => React.createElement("span", { key: "g" + k, title: v.title, className: v.allDay ? "g whole" : "g" },
                             React.createElement("i", { className: "g" }),
                             React.createElement("em", null,
                                 v.allDay || isoDate(v.s) !== iso ? "" : clock24(v.s) + " ",
@@ -1738,13 +1774,14 @@ function CalendarView({ compact, google: g, items, pnameOf, onComplete, onGoto, 
                             "+",
                             over,
                             " more")));
-                }))),
-        React.createElement("section", null,
+                })),
+            !compact && usual.size > 0 && React.createElement("div", { className: "meta cal-note" }, "Events that repeat on most days are left out here. Pick a day to see them all.")),
+        React.createElement("section", { className: "cal-day" },
             React.createElement("h2", null,
                 selected === todayISO ? "Today, " : "",
                 new Date(selected + "T00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")),
             selItems.length === 0 ? React.createElement("div", { className: "note-line", style: { paddingTop: 0 } }, selEvents.length ? "No tasks." : "Nothing scheduled.") : (React.createElement("div", { className: "panel" }, selItems.map(i => {
-                const isStart = i._kind === "start", bits = [isStart ? "Starts" : i.dueTime && fmtTime(i.dueTime), META[i._list].label, pnameOf(i), i.context && i.context !== "@anywhere" && i.context, i.waitingFor && "from " + i.waitingFor].filter(Boolean);
+                const isStart = i._kind === "start", bits = [isStart ? "Starts" : i.dueTime, META[i._list].label, pnameOf(i), i.context && i.context !== "@anywhere" && i.context, i.waitingFor && "from " + i.waitingFor].filter(Boolean);
                 return (React.createElement("div", { key: i.id + i._kind, className: "row" },
                     i._list !== "projects" ? React.createElement("button", { className: "tick", onClick: () => onComplete(i._list, { ...i }), title: "Mark done", "aria-label": "Mark done: " + i.title })
                         : React.createElement("span", { className: "tick", style: { cursor: "default", color: "var(--accent)" } },
@@ -1757,7 +1794,8 @@ function CalendarView({ compact, google: g, items, pnameOf, onComplete, onGoto, 
                     React.createElement("button", { className: "ibtn", onClick: () => onGoto(i._list), title: "Open " + META[i._list].label, "aria-label": "Open " + META[i._list].label },
                         React.createElement(Ico, { n: "open" }))));
             }))),
-            selEvents.length > 0 && React.createElement(React.Fragment, null,
+            selEvents.length > 0 && !compact && React.createElement(DayGrid, { key: selected, iso: selected, events: selEvents }),
+            selEvents.length > 0 && compact && React.createElement(React.Fragment, null,
                 React.createElement("h2", { style: { marginTop: 22 } }, "Google Calendar"),
                 React.createElement("div", { className: "panel agenda" }, selEvents.map((v, k) => {
                     const from = isoDate(v.s) < selected ? "…" : clock24(v.s), to = isoDate(v.e - 1) > selected ? "…" : clock24(v.e);

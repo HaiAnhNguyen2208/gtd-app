@@ -111,6 +111,32 @@ const eventsByDay = events => {
   return out;
 };
 
+// What a month can leave out: whatever is on most of its days (sleep, meals, the commute) tells no day from another.
+// Numbers in a title don't count, so "Unit 12" and "Unit 13" are the same habit.
+const ROUTINE_DAYS = 10;
+const habit = v => (v.title||"").toLowerCase().replace(/\d+/g, "").trim();
+const routines = byDay => {
+  const days = {};
+  Object.values(byDay).forEach(list => new Set(list.map(habit)).forEach(k => { days[k] = (days[k]||0) + 1; }));
+  return new Set(Object.keys(days).filter(k => days[k] > ROUTINE_DAYS));
+};
+// A day drawn by the hour: events that overlap share the width. → [{ v, s, e, col, cols }], s and e cut to the day
+const SLOT_MIN = 15 * 60000;   // the least a drawn event takes, so its title fits
+const dayLanes = (events, from, to) => {
+  const out = []; let group = [], until = 0;
+  const close = () => { const cols = Math.max(0, ...group.map(r => r.col + 1)); group.forEach(r => { r.cols = cols; }); group = []; };
+  events.filter(v => !v.allDay && v.s < to && (v.e > from || v.s >= from)).map(v => ({ v, s:Math.max(v.s, from), e:Math.min(v.e, to) }))
+    .sort((a, b) => a.s - b.s || b.e - a.e).forEach(r => {
+      const end = Math.max(r.e, r.s + SLOT_MIN);
+      if (r.s >= until) close();
+      const taken = new Set(group.filter(o => Math.max(o.e, o.s + SLOT_MIN) > r.s).map(o => o.col));
+      r.col = 0; while (taken.has(r.col)) r.col++;
+      group.push(r); out.push(r); until = Math.max(until, end);
+    });
+  close();
+  return out;
+};
+
 // The dated items as events for the Cadence calendar in Google: the same days the Calendar view shows, titles
 // only. The id comes from the item's, so two devices write one event and not two; Google allows 0-9 and a-v in it.
 const GCAL_EVENT_MIN = 30;   // how long an appointment is drawn, since an item has only a start

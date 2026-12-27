@@ -2,7 +2,7 @@
 const { useState, useEffect, useCallback } = React;
 // Stamped at deploy, together with CACHE in sw.js. Shown in the
 // sidebar footer so you can tell at a glance which build a device is running.
-const APP_VERSION = "v65";
+const APP_VERSION = "v66";
 // ── App ───────────────────────────────────────────────────────
 // Read once at load, before the first render: the parse strips the query string,
 // so calling it from a component (which React may render twice) would lose it.
@@ -422,7 +422,7 @@ function App() {
             }
             // a page waking long after the fact stays quiet: the moment to act has passed
             if (finished && now - cur.endsAt < 120000) {
-                Pomo.alert(POMO_MSG[finished]);
+                Pomo.alert(POMO_MSG[finished], finished === "work");
                 if (window.GTDDesktop && window.GTDDesktop.flash)
                     window.GTDDesktop.flash(); // sound may be off at the office
             }

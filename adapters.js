@@ -381,6 +381,11 @@ const WidgetBridge = {
 // shortcut: a hidden browser tab's timers are throttled, so its alert can be up to a minute late; Web Push would fix that but needs a server.
 const POMO_LS = "gtd_pomo_v1";
 const POMO_RED = "#b91c1c", POMO_GREEN = "#166534";   // work, break
+// Three notes going up. notes: [starts at (s), Hz, loudness, fades over (s)]; partials: [times the Hz, share of the loudness, share of the fade]
+const SESSION_SOUND = {
+  notes: [[0, 523.25, .34, .55], [.18, 659.25, .34, .55], [.36, 783.99, .4, .9]],
+  partials: [[1, 1, 1], [2, .25, .5], [3, .08, .3]],
+};
 const Pomo = {
   load() { try { return JSON.parse(localStorage.getItem(POMO_LS)); } catch { return null; } },
   save(t) {
@@ -430,15 +435,21 @@ const Pomo = {
       if (window.GTDDesktop && GTDDesktop.icon) GTDDesktop.icon(url, left, color === POMO_RED ? "error" : "normal");
     } catch {}
   },
-  alert(body) {
+  // The end of a session has a sound of its own; the end of a break or of a rest between sets keeps the beeps.
+  alert(body, session) {
     try {
-      const a = this._audio();
-      [0,.3,.6].forEach(d => {
-        const o = a.createOscillator(), g = a.createGain();
-        o.frequency.value = 880; g.gain.value = .2;
+      const a = this._audio(), t0 = a.currentTime;
+      const tone = (at, hz, gain, secs, fade) => {
+        const o = a.createOscillator(), g = a.createGain(), t = t0 + at;
+        o.frequency.value = hz;
+        if (fade) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .005); g.gain.setTargetAtTime(0, t + .005, secs); }
+        else g.gain.value = gain;
         o.connect(g).connect(a.destination);
-        o.start(a.currentTime+d); o.stop(a.currentTime+d+.15);
-      });
+        o.start(t); o.stop(t + (fade ? secs * 6 : secs));
+      };
+      if (session) for (const [at, hz, gain, secs] of SESSION_SOUND.notes)
+        for (const [ratio, level, length] of SESSION_SOUND.partials) tone(at, hz * ratio, gain * level, secs * length, true);
+      else for (const at of [0, .3, .6]) tone(at, 880, .2, .15);
     } catch {}
     try { navigator.vibrate && navigator.vibrate([200,100,200]); } catch {}
     try {

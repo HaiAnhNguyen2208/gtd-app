@@ -6,12 +6,23 @@
 //   workout: { ex:[{ n:"Pull-up", rest:180, sets:[{ w:0, r:8 }] }] }   strength: weight in lb, reps; rest in seconds, if changed
 //   workout: { ex:[{ n:"Football", sets:[{ min:90 }] }] }    timed: minutes, optional km
 const WORKOUT_UNIT = "lb";
+// What a new owner starts from. Their own plans, once edited, are `state.workoutPlans`, synced like the other settings.
 const WORKOUT_PLANS = [
   { title:"Heavy: pull + push", day:6, ex:["Push-up","Pull-up","Dumbbell One Arm Bent-over Row","Incline Bench Press"] },
   { title:"Light: upper body + legs", day:0, ex:["Sumo Squat","Romanian Deadlift","Lateral Raise","Hammer Curl"], sets:{ "Sumo Squat":4 } },
   { title:"Football", ex:["Football"] },
   { title:"Run", ex:["Run"] },
 ];
+const workoutPlans = state => state && Array.isArray(state.workoutPlans)
+  ? state.workoutPlans.filter(p => p && typeof p.title === "string" && Array.isArray(p.ex)) : WORKOUT_PLANS;
+// The editor's rows, and back. Blank rows are dropped, and a plan with nothing in it goes with them.
+const workoutPlanRows = plans => plans.map(p => ({ title:p.title, day:p.day == null ? "" : String(p.day), ex:p.ex.map(n => ({ n, sets:String((p.sets || {})[n] || WORKOUT_SETS) })) }));
+const workoutPlanSave = rows => rows.map(p => {
+  const ex = p.ex.map(e => ({ n:e.n.trim(), sets:Math.min(10, Math.max(1, Math.round(workoutNum(e.sets)) || WORKOUT_SETS)) })).filter(e => e.n);
+  const odd = ex.filter(e => e.sets !== WORKOUT_SETS);
+  return { title:p.title.trim() || "Workout", ...(p.day === "" ? {} : { day:Number(p.day) }), ex:ex.map(e => e.n),
+           ...(odd.length ? { sets:Object.fromEntries(odd.map(e => [e.n, e.sets])) } : {}) };
+}).filter(p => p.ex.length);
 const WORKOUT_SETS = 3;   // unless the plan says otherwise
 const WORKOUT_LS = "gtd_workout_draft_v1";   // unfinished session, this device only
 
@@ -110,7 +121,7 @@ const workoutWeek = (state, now) => {
   const dayOf = k => new Date(now.getFullYear(), now.getMonth(), now.getDate() + k);
   const monday = -((now.getDay() + 6) % 7), days = Array.from({ length:7 }, (_, k) => isoDate(dayOf(monday + k)));
   const out = { today:-monday, days:days.map(() => ""), lift:0, run:0, ball:0, cardio:0, km:0, next:"" };
-  const log = workoutLog(state, []), lifted = new Set();
+  const plans = workoutPlans(state), log = workoutLog(state, []), lifted = new Set();
   log.forEach(i => {
     const day = isoDate(i.doneAt), k = days.indexOf(day), kind = workoutKind(i);
     if (kind === "lift") lifted.add(day);
@@ -121,7 +132,7 @@ const workoutWeek = (state, now) => {
   });
   out.km = Math.round(out.km * 10) / 10;
   for (let k = 0; k < 8 && !out.next; k++) {
-    const d = dayOf(k), p = WORKOUT_PLANS.find(x => x.day === d.getDay());
+    const d = dayOf(k), p = plans.find(x => x.day === d.getDay());
     if (p && !(k === 0 && lifted.has(isoDate(d)))) out.next = (k === 0 ? "Today" : k === 1 ? "Tomorrow" : ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]) + ": " + p.title;
   }
   return out;
@@ -165,7 +176,7 @@ const workoutCount = d => ({ all:d.ex.reduce((n, e) => n + e.sets.length, 0), ok
 // Today's session, on top of Today while there is one to start or go on with.
 function TrainingCard({ items, archive, onOpen }) {
   const h = React.createElement, draft = useWorkoutDraft(), now = new Date();
-  const next = workoutWeek(items, now).next, plan = WORKOUT_PLANS.find(p => next === "Today: " + p.title);
+  const next = workoutWeek(items, now).next, plan = workoutPlans(items).find(p => next === "Today: " + p.title);
   if (!draft && !plan) return null;
   const n = draft && workoutCount(draft);
   const go = () => { if (!draft) WorkoutDraft.save(workoutStart(workoutLog(items, archive), plan, now)); onOpen(); };
@@ -179,7 +190,7 @@ function TrainingCard({ items, archive, onOpen }) {
 function WeekCard({ items, archive, onOpen }) {
   const h = React.createElement, draft = useWorkoutDraft(), now = new Date(), week = workoutWeek(items, now);
   const word = { lift:"Gym", run:"Run", ball:"Ball", cardio:"Cardio" };
-  const log = t => { WorkoutDraft.save(workoutStart(workoutLog(items, archive), WORKOUT_PLANS.find(p => p.title === t), now)); onOpen(); };
+  const log = t => { WorkoutDraft.save(workoutStart(workoutLog(items, archive), { title:t, ex:[t] }, now)); onOpen(); };
   return h("section", null, h("h2", null, "This week"),
     h("div", { className:"panel", style:{ padding:14 } },
       h("div", { className:"week" }, week.days.map((d, k) => h("div", { key:k, className:(k === week.today ? "now " : "") + (d ? "did" : "") },
@@ -254,37 +265,76 @@ function TrainingCalendar({ log, day, onDay }) {
     h("div", { className:"tcal-t meta" }, totals.length ? totals.map(([k, n]) => h("span", { key:k }, h(Ico, { n:WORKOUT_KINDS[k][0], s:18 }), `${n} ${WORKOUT_KINDS[k][1]}`)) : "No training logged this month."));
 }
 
-function WorkoutView({ items, archive, onFinish }) {
+// One finished session: in the history, and with a name in the feed.
+function WorkoutRow({ item:i, who }) {
+  const h = React.createElement, title = i.title.replace(/^🏋️\s*/, "");
+  return h("div", { className:"row hist" },
+    who && h("div", { className:"who" }, who),
+    h("div", { className:"hist-h" }, h("span", { className:"item-title", style:{ display:"flex", alignItems:"center", gap:8 } }, h(Ico, { n:WORKOUT_KINDS[workoutKind(i)][0], s:18 }), title), h("span", { className:"meta" }, fmtDate(i.doneAt))),
+    i.workout.ex.map((e, k) => h("div", { key:k, className:"meta" },
+      e.n === title ? null : h("span", { style:{ color:"var(--ink)" } }, e.n + "  "), e.sets.map(workoutSetText).join(", "))));
+}
+
+const WORKOUT_DAYS = [["", "Any day"], ["1", "Monday"], ["2", "Tuesday"], ["3", "Wednesday"], ["4", "Thursday"], ["5", "Friday"], ["6", "Saturday"], ["0", "Sunday"]];
+function PlanEditor({ plans, names, onSave, onCancel }) {
+  const h = React.createElement, [rows, setRows] = React.useState(() => workoutPlanRows(plans));
+  const setP = (k, patch) => setRows(rows.map((p, a) => a === k ? { ...p, ...patch } : p));
+  const setE = (k, j, patch) => setP(k, { ex:rows[k].ex.map((e, a) => a === j ? { ...e, ...patch } : e) });
+  const up = (k, j) => { const ex = [...rows[k].ex]; [ex[j - 1], ex[j]] = [ex[j], ex[j - 1]]; setP(k, { ex }); };
+  const blank = { n:"", sets:String(WORKOUT_SETS) };
+  return h("div", { className:"lift" }, h("h2", null, "Edit plans"),
+    rows.map((p, k) => h("section", { key:k, className:"panel ex" },
+      h("div", { className:"plan-h" },
+        h("input", { className:"in", value:p.title, placeholder:"Plan name", "aria-label":`Plan ${k + 1} name`, onChange:e => setP(k, { title:e.target.value }) }),
+        h("select", { className:"in", value:p.day, "aria-label":`${p.title || "Plan"} day`, onChange:e => setP(k, { day:e.target.value }) }, WORKOUT_DAYS.map(([v, t]) => h("option", { key:v, value:v }, t)))),
+      p.ex.map((e, j) => h("div", { key:j, className:"plan-e" },
+        h("input", { className:"in", list:"plan-names", value:e.n, placeholder:"Exercise", "aria-label":`${p.title} exercise ${j + 1}`, onChange:ev => setE(k, j, { n:ev.target.value }) }),
+        !/^(run|football)$/i.test(e.n.trim()) && h("label", { className:"num" }, h("input", { className:"in", inputMode:"numeric", value:e.sets, "aria-label":`${e.n} sets`, onFocus:ev => ev.target.select(), onChange:ev => setE(k, j, { sets:ev.target.value }) }), "sets"),
+        h("button", { className:"ibtn", disabled:!j, "aria-label":`Move ${e.n} up`, onClick:() => up(k, j) }, h(Ico, { n:"up", s:16 })),
+        h("button", { className:"ibtn", "aria-label":`Remove ${e.n}`, onClick:() => setP(k, { ex:p.ex.filter((_, a) => a !== j) }) }, h(Ico, { n:"x", s:18 })))),
+      h("div", { style:{ display:"flex", gap:8, paddingTop:8 } },
+        h("button", { className:"btn btn-ghost", onClick:() => setP(k, { ex:[...p.ex, blank] }) }, "Add exercise"),
+        h("button", { className:"btn btn-ghost", onClick:() => window.confirm(`Delete the plan ${p.title}?`) && setRows(rows.filter((_, a) => a !== k)) }, "Delete plan")))),
+    h("datalist", { id:"plan-names" }, names.map(n => h("option", { key:n, value:n }))),
+    h("button", { className:"btn btn-ghost", onClick:() => setRows([...rows, { title:"", day:"", ex:[blank] }]) }, "Add plan"),
+    h("div", { style:{ display:"flex", gap:8, marginTop:16 } },
+      h("button", { className:"btn btn-pri", style:{ flex:1, minHeight:50 }, onClick:() => onSave(workoutPlanSave(rows)) }, "Save plans"),
+      h("button", { className:"btn btn-ghost", onClick:onCancel }, "Cancel")));
+}
+
+function WorkoutView({ items, archive, onFinish, onPlans }) {
   const h = React.createElement, draft = useWorkoutDraft(), setDraft = d => WorkoutDraft.save(d);
   const [name, setName] = React.useState("");
   const [shown, setShown] = React.useState(15);
   const [day, setDay] = React.useState("");   // picked in the calendar
+  const [editing, setEditing] = React.useState(false);
   const old = React.useRef(null);   // a weight before it was edited
   const log = React.useMemo(() => workoutLog(items, archive), [items.done, archive]);
   React.useEffect(() => { const d = WorkoutDraft.load(), n = d && workoutRefill(d, log); if (n !== d) setDraft(n); }, [log]);
   const start = p => setDraft(workoutStart(log, p, new Date()));
 
+  const names = Array.from(new Set(log.flatMap(i => i.workout.ex.map(e => e.n)))).sort();
+  if (!draft && editing) return h(PlanEditor, { plans:workoutPlans(items), names, onCancel:() => setEditing(false), onSave:p => { onPlans(p); setEditing(false); } });
   if (!draft) {
     const dow = new Date().getDay();
-    const plans = [...WORKOUT_PLANS].sort((a, b) => (b.day === dow) - (a.day === dow));
+    const plans = [...workoutPlans(items)].sort((a, b) => (b.day === dow) - (a.day === dow));
     const list = day ? log.filter(i => isoDate(i.doneAt) === day) : log;
     return h("div", null,
-      h("h2", null, "Start"),
+      h("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 } }, h("h2", null, "Start"),
+        h("button", { className:"btn btn-ghost", onClick:() => setEditing(true) }, "Edit plans")),
       h("div", { className:"panel" },
-        plans.map(p => h("div", { key:p.title, className:"row plan" },
+        plans.map((p, k) => h("div", { key:k, className:"row plan" },
           h("div", { className:"row-main" }, h("span", { className:"item-title" }, p.title), p.ex.length > 1 && h("span", { className:"meta" }, p.ex.join(" · "))),
           h("button", { onClick:() => start(p), "aria-label":"Start " + p.title, className:"btn " + (p.day === dow ? "btn-pri" : "btn-ghost") }, "Start"))),
         h("div", { className:"row plan" }, h("div", { className:"row-main" }, h("span", { className:"item-title" }, "Something else")),
           h("button", { onClick:() => start({ title:"Workout", ex:[] }), "aria-label":"Start an empty session", className:"btn btn-ghost" }, "Start"))),
+      h(FeedSection),
       h("h2", null, "Training calendar"),
       h(TrainingCalendar, { log, day, onDay:setDay }),
       h("div", { style:{ display:"flex", alignItems:"baseline", justifyContent:"space-between" } }, h("h2", null, day ? fmtDate(day + "T12:00") : "History"),
         day && h("button", { className:"btn btn-ghost", onClick:() => setDay("") }, "Show all")),
       log.length === 0 ? h("div", { className:"meta" }, "No workouts yet.") : h("div", { className:"panel" },
-        list.slice(0, shown).map(i => h("div", { key:i.id, className:"row hist" },
-          h("div", { className:"hist-h" }, h("span", { className:"item-title", style:{ display:"flex", alignItems:"center", gap:8 } }, h(Ico, { n:WORKOUT_KINDS[workoutKind(i)][0], s:18 }), i.title.replace(/^🏋️\s*/, "")), h("span", { className:"meta" }, fmtDate(i.doneAt))),
-          i.workout.ex.map((e, k) => h("div", { key:k, className:"meta" },
-            e.n === i.title.replace(/^🏋️\s*/, "") ? null : h("span", { style:{ color:"var(--ink)" } }, e.n + "  "), e.sets.map(workoutSetText).join(", ")))))),
+        list.slice(0, shown).map(i => h(WorkoutRow, { key:i.id, item:i }))),
       list.length > shown && h("button", { className:"btn btn-ghost", style:{ marginTop:10 }, onClick:() => setShown(shown + 30) }, "Show more"));
   }
 
@@ -311,7 +361,6 @@ function WorkoutView({ items, archive, onFinish }) {
     h("input", { className:"in", inputMode:"decimal", value:s[f] == null ? "" : s[f], "aria-label":`${e.n} set ${j+1} ${label}`,
       onFocus:ev => { if (f === "w") old.current = s.w; ev.target.select(); }, onBlur:() => f === "w" && spread(k, j),
       onChange:ev => setSet(k, j, { [f]:ev.target.value }) }), label);
-  const names = Array.from(new Set(log.flatMap(i => i.workout.ex.map(e => e.n)))).sort();
   const len = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
   return h("div", { className:"lift" },

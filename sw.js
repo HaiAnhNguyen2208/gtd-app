@@ -3,13 +3,14 @@
  * App shell (HTML, scripts, CDN React + icons) is precached on install and
  * served cache-first. */
 
-const CACHE = "gtd-v60";
+const CACHE = "gtd-v61";
 
 const SHELL = [
   "./",
   "core.js",
   "adapters.js",
   "workout.js",
+  "feed.js",
   "app.js",
   "manifest.webmanifest",
   "static/icons/icon.svg",
@@ -55,7 +56,7 @@ self.addEventListener("fetch", (e) => {
   // never cache or intercept. (Claude calls are POST, so the guard above already lets
   // them through; this keeps the intent explicit and covers any future GET.)
   if (url.hostname === "graph.microsoft.com" || url.hostname === "login.microsoftonline.com"
-      || url.hostname === "api.anthropic.com") return;
+      || url.hostname === "api.anthropic.com" || url.hostname.endsWith(".supabase.co")) return;
 
   if (req.mode === "navigate") {                          // app shell: network, fall back to cached page
     e.respondWith((async () => {

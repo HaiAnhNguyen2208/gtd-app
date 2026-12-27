@@ -123,6 +123,14 @@
     .hist{ display:block; padding:12px 14px; }
     .hist-h{ display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
     .hist-h .meta{ white-space:nowrap; }
+    .who{ font-size:13px; font-weight:600; color:var(--accent); margin-bottom:2px; }
+    .feed-in{ display:flex; flex-direction:column; gap:10px; padding:14px; max-width:560px; }
+    .feed-in .in, .feed-in .btn{ min-height:46px; }
+    .plan-h{ display:flex; gap:8px; margin-bottom:10px; }
+    .plan-h input{ flex:1; min-width:0; } .plan-h select{ width:120px; }
+    .plan-e{ display:flex; align-items:center; gap:4px; min-height:54px; }
+    .plan-e > input{ flex:1; min-width:0; height:46px !important; }
+    .plan-e .num input.in{ width:42px; }
     .lift{ max-width:560px; }
     .ex{ padding:12px 12px 14px; margin-bottom:14px; }
     .ex-h{ display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; }
@@ -238,6 +246,7 @@
   <script src="core.js"></script>
   <script src="adapters.js"></script>
   <script src="workout.js"></script>
+  <script src="feed.js"></script>
   <script src="app.js"></script>
 
   <!-- Register service worker so the app installs and runs fully offline,

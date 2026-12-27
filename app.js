@@ -1,5 +1,5 @@
 const { useState, useEffect, useCallback } = React;
-const APP_VERSION = "v60";
+const APP_VERSION = "v61";
 const LAUNCH = readLaunchIntent();
 const EMPTY_FORM = { title: "", projectId: "", context: "@anywhere", dueDate: "", dueTime: "", startDate: "", waitingFor: "", energy: "", time: "" };
 const NAV_DAY = ["today", "calendar", "workout"];
@@ -105,6 +105,19 @@ function App() {
       (i) => i && i.projectId && pm.get(i.projectId) || null
     );
   }, [items]);
+  useEffect(() => {
+    if (!items || LAUNCH.headless || !Feed.available()) return;
+    const send = () => Feed.push(itemsRef.current).catch(() => {
+    });
+    const id = setTimeout(send, 2e3);
+    window.addEventListener("online", send);
+    window.addEventListener("gtd:feed", send);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("online", send);
+      window.removeEventListener("gtd:feed", send);
+    };
+  }, [items && items.done]);
   useEffect(() => {
     const h = () => setUpdateReady(true);
     window.addEventListener("gtd:update-ready", h);
@@ -920,6 +933,7 @@ function App() {
     {
       items,
       archive,
+      onPlans: (p) => upd({ ...itemsRef.current, workoutPlans: p }),
       onFinish: (it) => {
         const cur = itemsRef.current;
         upd({ ...cur, done: [it, ...cur.done || []] });
@@ -3029,7 +3043,17 @@ function DataModal({ counts, archiveCount, pomoConfig, onPomoConfig, contexts, o
       onChange: (e) => setNewCtx(e.target.value),
       onKeyDown: (e) => e.key === "Enter" && fireAddCtx()
     }
-  ), /* @__PURE__ */ React.createElement("button", { onClick: fireAddCtx, className: "btn btn-pri btn-sm" }, "Add")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 6 } }, "Contexts live in your data and sync everywhere. Removing one doesn't touch existing items.")), window.AndroidWidget ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", lineHeight: 1.5, border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("strong", null, "Backup files"), " can't be saved or opened inside the Android app. Use the desktop app or a browser; OneDrive already holds this phone's data.") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: head }, "Export"), /* @__PURE__ */ React.createElement("button", { onClick: onExport, style: { ...card("var(--accent-soft)", "var(--accent)", "var(--accent)"), marginBottom: 16 } }, "💾 Save backup file", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 2 } }, "Downloads gtd-backup-….json (uses the share sheet on phones)")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 } }, "Import from a backup file"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("merge"), style: card("var(--ok-soft)", "var(--ok)", "var(--ok)") }, "➕ Merge — keep both", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--ok)", marginTop: 2 } }, "Adds the file's items to this device (same items aren't duplicated)")), /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("replace"), style: card("var(--red-soft)", "var(--red)", "var(--red)") }, "♻️ Replace — overwrite this device", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--red)", marginTop: 2 } }, "Discards what's here and loads the file exactly")))), /* @__PURE__ */ React.createElement(UpdateCheck, null), /* @__PURE__ */ React.createElement("button", { onClick: onClose, className: "btn btn-ghost btn-sm", style: { marginTop: 14, width: "100%" } }, "Close")));
+  ), /* @__PURE__ */ React.createElement("button", { onClick: fireAddCtx, className: "btn btn-pri btn-sm" }, "Add")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 6 } }, "Contexts live in your data and sync everywhere. Removing one doesn't touch existing items.")), window.AndroidWidget ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", lineHeight: 1.5, border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("strong", null, "Backup files"), " can't be saved or opened inside the Android app. Use the desktop app or a browser; OneDrive already holds this phone's data.") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: head }, "Export"), /* @__PURE__ */ React.createElement("button", { onClick: onExport, style: { ...card("var(--accent-soft)", "var(--accent)", "var(--accent)"), marginBottom: 16 } }, "💾 Save backup file", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--accent)", marginTop: 2 } }, "Downloads gtd-backup-….json (uses the share sheet on phones)")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".8px", marginBottom: 8 } }, "Import from a backup file"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("merge"), style: card("var(--ok-soft)", "var(--ok)", "var(--ok)") }, "➕ Merge — keep both", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--ok)", marginTop: 2 } }, "Adds the file's items to this device (same items aren't duplicated)")), /* @__PURE__ */ React.createElement("button", { onClick: () => onImport("replace"), style: card("var(--red-soft)", "var(--red)", "var(--red)") }, "♻️ Replace — overwrite this device", /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 400, color: "var(--red)", marginTop: 2 } }, "Discards what's here and loads the file exactly")))), /* @__PURE__ */ React.createElement(ApkLink, null), /* @__PURE__ */ React.createElement(UpdateCheck, null), /* @__PURE__ */ React.createElement("button", { onClick: onClose, className: "btn btn-ghost btn-sm", style: { marginTop: 14, width: "100%" } }, "Close")));
+}
+function ApkLink() {
+  const [there, setThere] = useState(false);
+  useEffect(() => {
+    if (window.AndroidWidget || !/Android/i.test(navigator.userAgent)) return;
+    fetch("cadence.apk", { method: "HEAD", cache: "no-store" }).then((r) => setThere(r.ok)).catch(() => {
+    });
+  }, []);
+  if (!there) return null;
+  return /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid var(--line)", borderRadius: 8, padding: "11px 13px", marginTop: 16 } }, /* @__PURE__ */ React.createElement("a", { className: "btn btn-pri", href: "cadence.apk", download: true, style: { display: "flex", justifyContent: "center", alignItems: "center", minHeight: 46, textDecoration: "none" } }, "Download the Android app"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--muted)", marginTop: 8, lineHeight: 1.5 } }, "Adds the home-screen widget and alarms that ring with the screen off. Android will ask you to allow installs from this browser. The app starts empty: connect the same OneDrive there to bring your data over."));
 }
 function UpdateCheck() {
   const [msg, setMsg] = useState("");

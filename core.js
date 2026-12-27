@@ -52,7 +52,7 @@ const isDeferred = (i, today) => i.startDate && i.startDate > today;
 // Due before the start date: the item would stay hidden past its own deadline.
 const datesClash = (start, due) => !!(start && due && due < start);
 const fresh   = () => ({ schemaVersion:SCHEMA_VERSION, inbox:[], next:[], projects:[], waiting:[], someday:[], reference:[], done:[],
-                         contexts:[...CONTEXTS], agentContext:"", pomoConfig:{ ...POMO_DEFAULTS }, tombstones:{}, _reviewedAt:0, _metaUpdatedAt:0, _updatedAt:0 });
+                         contexts:[...CONTEXTS], agentContext:"", pomoConfig:{ ...POMO_DEFAULTS }, workoutPlans:null, tombstones:{}, _reviewedAt:0, _metaUpdatedAt:0, _updatedAt:0 });
 // How we were launched. The OS/launcher starts us at start_url with a query:
 // ?title/&text/&url from the PWA share target, or ?view/&capture/&headless
 // from a home-screen shortcut or the Android widget.
@@ -126,6 +126,7 @@ const migrate = raw => {
   s.contexts       = Array.isArray(raw.contexts) && raw.contexts.length ? [...raw.contexts] : [...CONTEXTS];
   s.agentContext   = typeof raw.agentContext === "string" ? raw.agentContext : "";
   s.pomoConfig     = pomoSettings(raw.pomoConfig);
+  s.workoutPlans   = Array.isArray(raw.workoutPlans) ? raw.workoutPlans : null;   // null: the built-in ones
   s.tombstones     = raw.tombstones && typeof raw.tombstones === "object" ? { ...raw.tombstones } : {};
   s._metaUpdatedAt = raw._metaUpdatedAt || 0;
   if ((raw.schemaVersion || 1) < 2) {
@@ -169,7 +170,7 @@ const stampChanges = (prev, next) => {
       return { ...i, _updatedAt: t };
     });
   });
-  if (prev && (JSON.stringify(prev.contexts) !== JSON.stringify(next.contexts) || prev._reviewDay !== next._reviewDay || prev.agentContext !== next.agentContext || JSON.stringify(prev.pomoConfig) !== JSON.stringify(next.pomoConfig)))
+  if (prev && (JSON.stringify(prev.contexts) !== JSON.stringify(next.contexts) || prev._reviewDay !== next._reviewDay || prev.agentContext !== next.agentContext || JSON.stringify(prev.pomoConfig) !== JSON.stringify(next.pomoConfig) || JSON.stringify(prev.workoutPlans || null) !== JSON.stringify(next.workoutPlans || null)))
     out._metaUpdatedAt = t;
   out._updatedAt = t;
   return out;
@@ -212,6 +213,7 @@ const mergeStates = (a, b) => {
   if (meta._reviewDay != null) out._reviewDay = meta._reviewDay;
   out.agentContext = meta.agentContext || "";
   out.pomoConfig = pomoSettings(meta.pomoConfig);
+  out.workoutPlans = meta.workoutPlans || null;
   out._metaUpdatedAt = Math.max(A._metaUpdatedAt||0, B._metaUpdatedAt||0);
   out._reviewedAt    = Math.max(A._reviewedAt||0,    B._reviewedAt||0);
   out._updatedAt     = Math.max(A._updatedAt||0,     B._updatedAt||0);

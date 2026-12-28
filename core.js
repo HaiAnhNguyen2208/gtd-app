@@ -36,7 +36,9 @@ const META = {
 
 // ── Helpers ───────────────────────────────────────────────────
 const ts      = () => new Date().toISOString();
-const mk      = t  => ({ id: Date.now()+Math.random(), title:t.trim(), created:ts(), projectId:"", context:"@anywhere", dueDate:"", dueTime:"", startDate:"", waitingFor:"", energy:"", time:"", recurrence:"", _updatedAt: Date.now() });
+const mk      = t  => ({ id: Date.now()+Math.random(), title:t.trim(), created:ts(), projectId:"", context:"@anywhere", dueDate:"", dueTime:"", duration:0, startDate:"", waitingFor:"", energy:"", time:"", recurrence:"", _updatedAt: Date.now() });
+const fmtDuration = mins => { const n = Math.round(Number(mins) || 0); if (n <= 0) return ""; const h = Math.floor(n / 60), m = n % 60; return h ? (m ? `${h}h${m}m` : `${h}h`) : `${m}m`; };
+const durationToTimeBucket = mins => { const n = Math.round(Number(mins) || 0); if (n <= 0) return ""; return n <= 15 ? "<15m" : n <= 60 ? "<1h" : ">1h"; };
 const exProj  = t  => { const m=(t||"").match(/^\[([^\]]+)\]/); return m?m[1]:null; };
 const fmtDate = d  => { try{ return new Date(d).toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric"}); }catch{return d||"";} };
 // "HH:MM" (24h) → "h:mm AM/PM"; blank stays blank. Optional time turns a due DATE into a
@@ -146,9 +148,10 @@ const googleEvents = (state, timeZone) => {
   const later = (day, mins) => new Date(Date.UTC(...day.split("-").map((n, k) => n - (k === 1 ? 1 : 0))) + mins * 60000).toISOString();
   const add = (i, kind, title, day, time) => {
     const at = /^\d{2}:\d{2}$/.test(time||"") ? time.slice(0, 2) * 60 + +time.slice(3) : null;
+    const span = Number(i.duration) > 0 ? Math.round(Number(i.duration)) : GCAL_EVENT_MIN;
     const point = mins => ({ dateTime: later(day, mins).slice(0, 19), timeZone });
     out.push({ id: gcalEventId(i.id, kind), summary: title.trim().slice(0, 500) || "(No title)",
-      start: at === null ? { date: day } : point(at), end: at === null ? { date: later(day, 1440).slice(0, 10) } : point(at + GCAL_EVENT_MIN) });
+      start: at === null ? { date: day } : point(at), end: at === null ? { date: later(day, 1440).slice(0, 10) } : point(at + span) });
   };
   DATED.forEach(l => (state[l]||[]).forEach(i => {
     if (isDay(i.dueDate)) add(i, "d", i.title||"", i.dueDate, i.dueTime);
@@ -162,6 +165,190 @@ const gcalDiff = (existing, wanted) => {
   const have = new Map(existing.filter(v => String(v.id).startsWith("cadence")).map(v => [v.id, key(v)]));
   const keep = new Set(wanted.map(v => v.id));
   return { put: wanted.filter(v => have.get(v.id) !== key(v)).map(v => ({ ...v, isNew: !have.has(v.id) })), drop: [...have.keys()].filter(id => !keep.has(id)) };
+};
+
+// ── Interactive Calendar & Two-Way Google Calendar Helpers ──
+const pad2 = n => String(n).padStart(2, "0");
+const localDateTimeStr = ms => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+};
+const addDaysISO = (iso, days) => {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + days);
+  return isoDate(d);
+};
+// Monday-first 7-day ISO array containing `iso`.
+const weekDates = iso => {
+  const d = new Date(iso + "T12:00:00");
+  const dow = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - dow);
+  return Array.from({ length: 7 }, (_, k) => {
+    const x = new Date(d); x.setDate(d.getDate() + k);
+    return isoDate(x);
+  });
+};
+// Snap minutes within a day [0..1440] to `step` (default 15 min).
+const snapMinutes = (mins, step = 15) => Math.max(0, Math.min(1440, Math.round(mins / step) * step));
+// Enforce minimum duration (default 15 min).
+const clampEventRange = (startMs, endMs, minMs = SLOT_MIN) => ({
+  s: startMs,
+  e: Math.max(endMs, startMs + minMs),
+});
+// Move an event to start on `targetIso` while keeping time-of-day and duration intact.
+const shiftEventByDays = (ev, targetIso) => {
+  if (ev.allDay) {
+    const startDay = isoDate(ev.s);
+    const spanDays = Math.max(1, Math.round((new Date(isoDate(Math.max(ev.s, ev.e - 1)) + "T12:00:00") - new Date(startDay + "T12:00:00")) / 86400000) + 1);
+    const s = new Date(targetIso + "T00:00:00").getTime();
+    const e = new Date(addDaysISO(targetIso, spanDays) + "T00:00:00").getTime();
+    return { s, e };
+  }
+  const orig = new Date(ev.s);
+  const dur = Math.max(SLOT_MIN, ev.e - ev.s);
+  const [y, m, day] = targetIso.split("-").map(Number);
+  const s = new Date(y, m - 1, day, orig.getHours(), orig.getMinutes(), orig.getSeconds(), 0).getTime();
+  return { s, e: s + dur };
+};
+// Project visible Google events and dated Cadence tasks for one day into { allDay, timed }.
+const calendarItemsForDay = (iso, state, gcalCopy, hiddenCals, canEditEvents) => {
+  const hidden = new Set(hiddenCals || []);
+  const calMap = new Map(((gcalCopy && gcalCopy.calendars) || []).map(c => [c.id, c]));
+  const allDay = [], timed = [];
+  const dayStart = new Date(iso + "T00:00:00").getTime();
+  const dayEnd = new Date(addDaysISO(iso, 1) + "T00:00:00").getTime();
+
+  const evByDay = eventsByDay(gcalCopy && gcalCopy.events ? gcalCopy.events : []);
+  (evByDay[iso] || []).forEach((v, idx) => {
+    if (v.calId && hidden.has(v.calId)) return;
+    const cal = v.calId ? calMap.get(v.calId) : null;
+    const writable = !!(canEditEvents && v.id && v.calId && (!cal || cal.writable));
+    const item = {
+      kind: "gcal",
+      key: `g:${v.calId || ""}:${v.id || idx}:${iso}`,
+      id: v.id || "",
+      calId: v.calId || "",
+      s: v.s,
+      e: v.e,
+      title: v.title || "(No title)",
+      allDay: !!v.allDay,
+      free: !!v.free,
+      color: (cal && cal.color) || "",
+      writable,
+      raw: v,
+    };
+    if (item.allDay) allDay.push(item);
+    else timed.push(item);
+  });
+
+  if (!hidden.has("__tasks__") && state) {
+    DATED.forEach(l => (state[l] || []).forEach(i => {
+      if (i.dueDate === iso) {
+        const hasTime = /^\d{2}:\d{2}$/.test(i.dueTime || "");
+        if (hasTime) {
+          const mins = Number(i.dueTime.slice(0, 2)) * 60 + Number(i.dueTime.slice(3, 5));
+          const span = Number(i.duration) > 0 ? Math.round(Number(i.duration)) : GCAL_EVENT_MIN;
+          const s = dayStart + mins * 60000;
+          const e = Math.min(dayEnd, s + Math.max(15, span) * 60000);
+          timed.push({
+            kind: "task", key: `t:${l}:${i.id}:due`, id: i.id, list: l, taskKind: "due",
+            s, e, title: i.title || "", allDay: false, color: "", writable: true, raw: i,
+          });
+        } else {
+          allDay.push({
+            kind: "task", key: `t:${l}:${i.id}:due`, id: i.id, list: l, taskKind: "due",
+            s: dayStart, e: dayEnd, title: i.title || "", allDay: true, color: "", writable: true, raw: i,
+          });
+        }
+      }
+      if (i.startDate === iso && i.startDate !== i.dueDate) {
+        allDay.push({
+          kind: "task", key: `t:${l}:${i.id}:start`, id: i.id, list: l, taskKind: "start",
+          s: dayStart, e: dayEnd, title: i.title || "", allDay: true, color: "", writable: true, raw: i,
+        });
+      }
+    }));
+  }
+  timed.sort((a, b) => a.s - b.s || a.e - b.e);
+  return { allDay, timed };
+};
+
+// Build Google Calendar v3 event request body from a draft { title, allDay, s, e, startDate, endDate, desc, loc }.
+const buildGcalEventBody = (draft, timeZone) => {
+  const body = {
+    summary: String(draft.title || "").trim().slice(0, 500) || "(No title)",
+  };
+  if (draft.desc !== undefined) body.description = String(draft.desc || "");
+  if (draft.loc !== undefined) body.location = String(draft.loc || "");
+  if (draft.allDay) {
+    const startDay = draft.startDate || isoDate(draft.s);
+    const endIncl = draft.endDate || isoDate(Math.max(draft.s, (draft.e || draft.s + 86400000) - 1));
+    const endExcl = addDaysISO(endIncl < startDay ? startDay : endIncl, 1);
+    body.start = { date: startDay };
+    body.end = { date: endExcl };
+  } else {
+    const { s, e } = clampEventRange(draft.s, draft.e);
+    body.start = { dateTime: localDateTimeStr(s), timeZone };
+    body.end = { dateTime: localDateTimeStr(e), timeZone };
+  }
+  return body;
+};
+
+// Compute updated start/end for a recurring parent event given an instance's old and new timestamps.
+const applyRecurringDelta = (parent, oldS, oldE, newS, newE, timeZone) => {
+  const isAllDay = !!(parent.start && parent.start.date);
+  if (isAllDay) {
+    const deltaDays = Math.round((new Date(isoDate(newS) + "T12:00:00") - new Date(isoDate(oldS) + "T12:00:00")) / 86400000);
+    const newSpanDays = Math.max(1, Math.round((new Date(isoDate(Math.max(newS, newE - 1)) + "T12:00:00") - new Date(isoDate(newS) + "T12:00:00")) / 86400000) + 1);
+    const pStart = addDaysISO(parent.start.date, deltaDays);
+    return {
+      start: { date: pStart },
+      end: { date: addDaysISO(pStart, newSpanDays) },
+    };
+  }
+  const pStartMs = new Date(parent.start.dateTime).getTime();
+  const deltaStart = newS - oldS;
+  const newDur = Math.max(SLOT_MIN, newE - newS);
+  const nextS = pStartMs + deltaStart;
+  const tz = (parent.start && parent.start.timeZone) || timeZone;
+  return {
+    start: { dateTime: localDateTimeStr(nextS), timeZone: tz },
+    end: { dateTime: localDateTimeStr(nextS + newDur), timeZone: tz },
+  };
+};
+
+// Pure optimistic cache updater for gtd_gcal_v1 snapshots.
+const patchGcalCache = (copy, op) => {
+  if (!copy || !Array.isArray(copy.events)) return copy;
+  const events = copy.events.slice();
+  if (op.type === "create") {
+    return { ...copy, events: [...events, op.event] };
+  }
+  if (op.type === "replace") {
+    const idx = events.findIndex(v => v.id === op.tempId);
+    if (idx >= 0) events[idx] = op.event;
+    else events.push(op.event);
+    return { ...copy, events };
+  }
+  if (op.type === "update") {
+    return {
+      ...copy,
+      events: events.map(v => (v.id === op.id && (!op.calId || v.calId === op.calId)) ? { ...v, ...op.patch } : v),
+    };
+  }
+  if (op.type === "delete") {
+    return {
+      ...copy,
+      events: events.filter(v => !(v.id === op.id && (!op.calId || v.calId === op.calId))),
+    };
+  }
+  if (op.type === "deleteSeries") {
+    return {
+      ...copy,
+      events: events.filter(v => !((v.recurringEventId === op.recurringEventId || v.id === op.recurringEventId) && (!op.calId || v.calId === op.calId))),
+    };
+  }
+  return copy;
 };
 
 // ═══ DATA CORE (schema v2) ═══════════════════════════════════
@@ -613,9 +800,10 @@ const _plainlyDate = (src, start, word) => {
   return small && word !== "thu" && !after.trim();
 };
 
-// Parse natural-language date, time, and recurrence phrases from a task title.
+// Parse natural-language date, time, recurrence, and duration phrases from a task title.
 // Pure, zero DOM/browser APIs.
-// → { cleanTitle, dueDate, dueTime, recurrence, match: { start, end, text } | null }
+// → { cleanTitle, dueDate, dueTime, recurrence, duration, match, durationMatch, matches }
+const _DUR_INLINE_RE = /(?:^|(?<=\s))for\s+(?:(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(\d+)\s*(?:m|min|mins|minute|minutes)?|(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)|(\d+)\s*(?:m|min|mins|minute|minutes))(?=\s|$)/gi;
 const parseTaskInput = (text, nowDate) => {
   const src = String(text == null ? "" : text);
   const now = nowDate instanceof Date ? nowDate : (nowDate ? new Date(nowDate) : new Date());
@@ -749,53 +937,87 @@ const parseTaskInput = (text, nowDate) => {
     return `${String(h).padStart(2,"0")}:${String(mi).padStart(2,"0")}`;
   });
 
-  if (!tokens.length) {
-    return { cleanTitle: src.trim(), dueDate: "", dueTime: "", recurrence: "", match: null };
-  }
-
-  // Group adjacent tokens (separated only by whitespace or "at"/"on").
-  tokens.sort((a, b) => a.start - b.start);
-  const clusters = [];
-  tokens.forEach(tok => {
-    const prev = clusters[clusters.length - 1];
-    if (prev && /^\s*(?:(?:at|on)\s+)?$/i.test(src.slice(prev.end, tok.start))) {
-      prev.end = tok.end;
-      prev.items.push(tok);
-    } else {
-      clusters.push({ start: tok.start, end: tok.end, items: [tok] });
+  // 4. Duration: "for <duration>" (e.g. "for 2h", "for 30m", "for 1h30m", "for 1.5h", "for 45 mins")
+  let duration = 0;
+  let durationMatch = null;
+  _DUR_INLINE_RE.lastIndex = 0;
+  while ((m = _DUR_INLINE_RE.exec(src)) !== null) {
+    const start = m.index, end = m.index + m[0].length;
+    if (overlaps(start, end)) continue;
+    let mins = 0;
+    if (m[1] != null && m[2] != null) mins = (+m[1]) * 60 + (+m[2]);
+    else if (m[3] != null) mins = Math.round(parseFloat(m[3]) * 60);
+    else if (m[4] != null) mins = +m[4];
+    if (mins >= 1 && mins <= 1440) {
+      duration = mins;
+      durationMatch = { start, end, text: src.slice(start, end) };
     }
-  });
-
-  // Choose highest-scoring cluster (rec+date+time > date+time > date/rec > time), rightmost on tie.
-  const score = c => {
-    const hasRec = c.items.some(t => t.type === "rec") ? 4 : 0;
-    const hasDate = c.items.some(t => t.type === "date") ? 3 : 0;
-    const hasTime = c.items.some(t => t.type === "time") ? 2 : 0;
-    return hasRec + hasDate + hasTime;
-  };
-  let best = clusters[0];
-  for (let i = 1; i < clusters.length; i++) {
-    if (score(clusters[i]) >= score(best)) best = clusters[i];
   }
 
-  const recTok = best.items.find(t => t.type === "rec");
-  const dateTok = best.items.find(t => t.type === "date");
-  const timeTok = best.items.find(t => t.type === "time");
+  let dueDate = "", dueTime = "", recurrence = "", match = null;
+  if (tokens.length) {
+    // Group adjacent tokens (separated only by whitespace or "at"/"on").
+    tokens.sort((a, b) => a.start - b.start);
+    const clusters = [];
+    tokens.forEach(tok => {
+      const prev = clusters[clusters.length - 1];
+      if (prev && /^\s*(?:(?:at|on)\s+)?$/i.test(src.slice(prev.end, tok.start))) {
+        prev.end = tok.end;
+        prev.items.push(tok);
+      } else {
+        clusters.push({ start: tok.start, end: tok.end, items: [tok] });
+      }
+    });
 
-  const recurrence = recTok ? recTok.value : "";
-  const dueTime = timeTok ? timeTok.value : "";
-  let dueDate = dateTok ? dateTok.value : "";
-  if (!dueDate && recTok) dueDate = _firstRecurrenceDate(recTok.parsed, today);
-  if (!dueDate && dueTime) dueDate = today;
+    // Choose highest-scoring cluster (rec+date+time > date+time > date/rec > time), rightmost on tie.
+    const score = c => {
+      const hasRec = c.items.some(t => t.type === "rec") ? 4 : 0;
+      const hasDate = c.items.some(t => t.type === "date") ? 3 : 0;
+      const hasTime = c.items.some(t => t.type === "time") ? 2 : 0;
+      return hasRec + hasDate + hasTime;
+    };
+    let best = clusters[0];
+    for (let i = 1; i < clusters.length; i++) {
+      if (score(clusters[i]) >= score(best)) best = clusters[i];
+    }
 
-  const stripped = (src.slice(0, best.start) + " " + src.slice(best.end)).replace(/\s+/g, " ").trim();
+    const recTok = best.items.find(t => t.type === "rec");
+    const dateTok = best.items.find(t => t.type === "date");
+    const timeTok = best.items.find(t => t.type === "time");
+
+    recurrence = recTok ? recTok.value : "";
+    dueTime = timeTok ? timeTok.value : "";
+    dueDate = dateTok ? dateTok.value : "";
+    if (!dueDate && recTok) dueDate = _firstRecurrenceDate(recTok.parsed, today);
+    if (!dueDate && dueTime) dueDate = today;
+    match = { start: best.start, end: best.end, text: src.slice(best.start, best.end) };
+  }
+
+  const matches = [];
+  if (match) matches.push({ ...match, kind: "date" });
+  if (durationMatch) matches.push({ ...durationMatch, kind: "duration" });
+  matches.sort((a, b) => a.start - b.start);
+
+  if (!matches.length) {
+    return { cleanTitle: src.trim(), dueDate: "", dueTime: "", recurrence: "", duration: 0, match: null, durationMatch: null, matches: [] };
+  }
+
+  let stripped = "", cursor = 0;
+  matches.forEach(sp => {
+    stripped += src.slice(cursor, sp.start) + " ";
+    cursor = sp.end;
+  });
+  stripped = (stripped + src.slice(cursor)).replace(/\s+/g, " ").trim();
   const cleanTitle = stripped || src.trim();
   return {
     cleanTitle,
     dueDate,
     dueTime,
     recurrence,
-    match: { start: best.start, end: best.end, text: src.slice(best.start, best.end) },
+    duration,
+    match,
+    durationMatch,
+    matches,
   };
 };
 

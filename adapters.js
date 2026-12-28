@@ -408,10 +408,12 @@ const Drive = {
 // Calendar has two halves that never mix: the owner's calendars are only read, and dated items are written only
 // to a separate "Cadence" calendar this app makes. Paste the OAuth client ID (type "Web application") here:
 // public, like MS_CLIENT_ID; its client secret is never used. Blank ⇒ none of this shows.
-const GOOGLE_CLIENT_ID = "981190391707-b64tnhhpbs0dasefac63nv14mf7aveg8.apps.googleusercontent.com";
-const GCAL_READ   = ["https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-                     "https://www.googleapis.com/auth/calendar.events.readonly"];
-const GCAL_WRITE  = "https://www.googleapis.com/auth/calendar.app.created";   // only calendars this app made
+const GOOGLE_CLIENT_ID = "74846771179-74jd4skphfeqk8f5406pc7vs61o95peb.apps.googleusercontent.com";
+const GCAL_LIST_READ = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+const GCAL_EVENTS_RO = "https://www.googleapis.com/auth/calendar.events.readonly";
+const GCAL_EVENTS_RW = "https://www.googleapis.com/auth/calendar.events";
+const GCAL_READ   = [GCAL_LIST_READ, GCAL_EVENTS_RW];
+const GCAL_WRITE  = "https://www.googleapis.com/auth/calendar.app.created";   // optional separate Cadence task mirror calendar
 const GDRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";          // only this app's hidden folder
 const GAUTH_EMAIL  = "https://www.googleapis.com/auth/userinfo.email";
 const GAUTH_SCOPES = [...GCAL_READ, GCAL_WRITE, GDRIVE_SCOPE, GAUTH_EMAIL];
@@ -429,6 +431,7 @@ const GDRIVE_ARCH_FILE  = "gtd_archive.json";
 const GCAL_API    = "https://www.googleapis.com/calendar/v3/";
 const GCAL_KEY    = "gtd_gcal_v1";        // the copy of the events: device-local, never in `items`
 const GCAL_NOPUSH = "gtd_gcal_nopush_v1"; // "1" ⇒ this device writes nothing
+const GCAL_HIDDEN = "gtd_gcal_hidden_v1"; // JSON array of hidden calendar IDs (and "__tasks__")
 const GCAL_NOTE   = "Dated items from the Cadence app.";   // how the app knows its own calendar, on any device
 const GCAL_MONTHS = 4;                    // read from last month to this many months ahead
 
@@ -734,10 +737,22 @@ const GCal = {
   cached() {
     try { const c = JSON.parse(localStorage.getItem(GCAL_KEY)); return c && Array.isArray(c.events) ? c : null; } catch { return null; }
   },
-  live() { return GAuth.live() && GCAL_READ.every(s => GAuth.hasScope(s)); },
+  saveCache(copy) {
+    try { if (copy) localStorage.setItem(GCAL_KEY, JSON.stringify(copy)); } catch {}
+  },
+  live() {
+    return GAuth.live() && GAuth.hasScope(GCAL_LIST_READ) && (GAuth.hasScope(GCAL_EVENTS_RW) || GAuth.hasScope(GCAL_EVENTS_RO));
+  },
+  canEditEvents() { return this.live() && GAuth.hasScope(GCAL_EVENTS_RW); },
   canWrite() { return this.live() && GAuth.hasScope(GCAL_WRITE); },
   pushes() { try { return localStorage.getItem(GCAL_NOPUSH) !== "1"; } catch { return false; } },
   setPushes(on) { this._done = ""; try { on ? localStorage.removeItem(GCAL_NOPUSH) : localStorage.setItem(GCAL_NOPUSH, "1"); } catch {} },
+  hiddenCalendars() {
+    try { const a = JSON.parse(localStorage.getItem(GCAL_HIDDEN)); return Array.isArray(a) ? a : []; } catch { return []; }
+  },
+  setHiddenCalendars(ids) {
+    try { localStorage.setItem(GCAL_HIDDEN, JSON.stringify(Array.isArray(ids) ? ids : [])); } catch {}
+  },
   _drop() { this._own = null; this._done = ""; GAuth.signOut(); },
   forget() { this._drop(); try { localStorage.removeItem(GCAL_KEY); } catch {} },
   takeReturn() { return GAuth.takeReturn(); },
@@ -767,6 +782,28 @@ const GCal = {
     return out;
   },
   _isOwn(c) { return String(c.description || "").startsWith(GCAL_NOTE); },
+  _parseEvent(v, calId) {
+    const ms = t => new Date(t.dateTime || t.date + "T00:00").getTime();
+    const eps = (v.conferenceData && Array.isArray(v.conferenceData.entryPoints)) ? v.conferenceData.entryPoints : [];
+    const vid = eps.find(ep => ep && ep.entryPointType === "video" && ep.uri);
+    const meetLink = v.hangoutLink || (vid && vid.uri) || "";
+    return {
+      id: v.id || "",
+      calId: calId || "",
+      s: ms(v.start),
+      e: ms(v.end),
+      title: v.summary || "Busy",
+      ...(v.start.date ? { allDay: 1 } : {}),
+      ...(v.transparency === "transparent" ? { free: 1 } : {}),
+      ...(v.description ? { desc: v.description } : {}),
+      ...(v.location ? { loc: v.location } : {}),
+      ...(v.htmlLink ? { htmlLink: v.htmlLink } : {}),
+      ...(meetLink ? { meetLink } : {}),
+      ...(v.recurringEventId ? { recurringEventId: v.recurringEventId } : {}),
+      ...(v.originalStartTime ? { originalStartTime: v.originalStartTime } : {}),
+      ...(v.colorId ? { colorId: v.colorId } : {}),
+    };
+  },
 
   // Reads the calendars ticked in Google Calendar, without our own. `ask` lets it go through Google's page first.
   async refresh(ask, view) {
@@ -779,21 +816,75 @@ const GCal = {
     const to   = new Date(from); to.setMonth(to.getMonth() + GCAL_MONTHS + 1);
     const list = await this._all("users/me/calendarList", { maxResults: 250, showHidden: true });
     this._own  = list.filter(c => this._isOwn(c)).map(c => c.id).sort();
+    const calendars = list.filter(c => !c.hidden && !this._isOwn(c)).map(c => ({
+      id: c.id,
+      summary: c.summaryOverride || c.summary || c.id,
+      color: c.backgroundColor || "",
+      fg: c.foregroundColor || "",
+      primary: !!c.primary,
+      accessRole: c.accessRole || "reader",
+      writable: c.accessRole === "owner" || c.accessRole === "writer",
+      selected: !!c.selected,
+    }));
     const missed = [];
-    const read = await Promise.all(list.filter(c => c.selected && !c.hidden && !this._isOwn(c)).map(c =>
-      this._all("calendars/" + encodeURIComponent(c.id) + "/events", { singleEvents: true, maxResults: 2500, timeMin: from.toISOString(), timeMax: to.toISOString(),
-        fields: "nextPageToken,items(id,summary,status,transparency,start,end,attendees(self,responseStatus))" })
+    const fields = "nextPageToken,items(id,summary,description,location,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),colorId,recurringEventId,originalStartTime,status,transparency,start,end,attendees(self,responseStatus))";
+    const read = await Promise.all(calendars.filter(c => c.selected).map(c =>
+      this._all("calendars/" + encodeURIComponent(c.id) + "/events", { singleEvents: true, maxResults: 2500, timeMin: from.toISOString(), timeMax: to.toISOString(), fields })
+      .then(items => items
+        .filter(v => v.status !== "cancelled" && v.start && v.end && !(v.attendees || []).some(a => a.self && a.responseStatus === "declined"))
+        .map(v => this._parseEvent(v, c.id)))
       // a subscription whose calendar is gone must not take the others with it, but it is named
-      .catch(e => { if (e.status !== 404 && e.status !== 403) throw e; missed.push(c.summaryOverride || c.summary || "a calendar"); return []; })));
-    const ms = t => new Date(t.dateTime || t.date + "T00:00").getTime();
-    const events = read.flat()
-      .filter(v => v.status !== "cancelled" && v.start && v.end && !(v.attendees || []).some(a => a.self && a.responseStatus === "declined"))
-      .map(v => ({ s: ms(v.start), e: ms(v.end), title: v.summary || "Busy", ...(v.start.date ? { allDay: 1 } : {}), ...(v.transparency === "transparent" ? { free: 1 } : {}) }));
+      .catch(e => { if (e.status !== 404 && e.status !== 403) throw e; missed.push(c.summary || "a calendar"); return []; })));
+    const events = read.flat();
     const me = (list.find(c => c.primary) || {}).id || "";
     if (me && !GAuth.email()) GAuth.setEmail(me);
-    const copy = { at: Date.now(), from: from.getTime(), to: to.getTime(), me, missed, events };
-    try { localStorage.setItem(GCAL_KEY, JSON.stringify(copy)); } catch {}
+    const copy = { v: 2, at: Date.now(), from: from.getTime(), to: to.getTime(), me, missed, calendars, events };
+    this.saveCache(copy);
     return copy;
+  },
+
+  async createEvent(calId, draft) {
+    if (!this.canEditEvents()) throw new Error("Google Calendar write permission is required. Reconnect Google to edit events.");
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const body = buildGcalEventBody(draft, timeZone);
+    const created = await this._call("POST", "calendars/" + encodeURIComponent(calId) + "/events", null, body);
+    return this._parseEvent(created, calId);
+  },
+
+  async updateEvent(calId, eventId, draft, opts = {}) {
+    if (!this.canEditEvents()) throw new Error("Google Calendar write permission is required. Reconnect Google to edit events.");
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const encCal = encodeURIComponent(calId);
+    if (opts.scope === "all" && opts.recurringEventId) {
+      const parentId = encodeURIComponent(opts.recurringEventId);
+      const patch = {};
+      if (draft.title !== undefined) patch.summary = String(draft.title || "").trim().slice(0, 500) || "(No title)";
+      if (draft.desc !== undefined) patch.description = String(draft.desc || "");
+      if (draft.loc !== undefined) patch.location = String(draft.loc || "");
+      if (opts.timeChanged) {
+        const parent = await this._call("GET", `calendars/${encCal}/events/${parentId}`);
+        Object.assign(patch, applyRecurringDelta(parent, opts.oldS, opts.oldE, draft.s, draft.e, timeZone));
+      }
+      await this._call("PATCH", `calendars/${encCal}/events/${parentId}`, null, patch);
+      return { resync: true };
+    }
+    const body = buildGcalEventBody(draft, timeZone);
+    const updated = await this._call("PATCH", `calendars/${encCal}/events/${encodeURIComponent(eventId)}`, null, body);
+    return this._parseEvent(updated, calId);
+  },
+
+  async moveEvent(fromCalId, eventId, toCalId) {
+    if (!this.canEditEvents()) throw new Error("Google Calendar write permission is required. Reconnect Google to move events.");
+    const moved = await this._call("POST", `calendars/${encodeURIComponent(fromCalId)}/events/${encodeURIComponent(eventId)}/move`, { destination: toCalId });
+    return this._parseEvent(moved, toCalId);
+  },
+
+  async deleteEvent(calId, eventId, opts = {}) {
+    if (!this.canEditEvents()) throw new Error("Google Calendar write permission is required. Reconnect Google to delete events.");
+    const targetId = opts.scope === "all" && opts.recurringEventId ? opts.recurringEventId : eventId;
+    await this._call("DELETE", `calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(targetId)}`)
+      .catch(e => { if (e.status !== 404 && e.status !== 410) throw e; });
+    return true;
   },
 
   // Makes the Cadence calendar hold exactly the dated items. One run at a time; unchanged items cost nothing.
@@ -1433,4 +1524,108 @@ const doneByProject = (items, pnameOf) => {
   const map = {};
   items.forEach(i => { const p=pnameOf(i)||"Standalone"; (map[p]=map[p]||[]).push(i); });
   return Object.entries(map).map(([label,items]) => ({ label, items, defaultOpen:true }));
+};
+
+// ── Server-backed Gemini Hydrogen Assistant (/api/agent/*) ────
+const AGENT_MODEL_LS = "gtd_agent_model_v1";
+const AGENT_PANEL_COLLAPSED_LS = "gtd_agent_panel_collapsed_v1";
+const AGENT_DEFAULT_MODEL = "gemini-4-hydrogen-low";
+const AGENT_DEFAULT_MODELS = [
+  { id: "gemini-4-hydrogen-low",    name: "Gemini Hydrogen (Low)" },
+  { id: "gemini-4-hydrogen-medium", name: "Gemini Hydrogen (Medium)" },
+  { id: "gemini-4-hydrogen-high",   name: "Gemini Hydrogen (High)" },
+];
+
+const AgentApi = {
+  enabled() { return Auth.available() && !!Auth.session(); },
+  model() {
+    try { return localStorage.getItem(AGENT_MODEL_LS) || AGENT_DEFAULT_MODEL; }
+    catch { return AGENT_DEFAULT_MODEL; }
+  },
+  setModel(id) {
+    try { if (id) localStorage.setItem(AGENT_MODEL_LS, String(id)); } catch {}
+  },
+  status()   { return Auth._req("/api/agent/status"); },
+  models()   { return Auth._req("/api/agent/models"); },
+  sessions() { return Auth._req("/api/agent/sessions"); },
+  startLogin() {
+    return Auth._req("/api/agent/login/start", { method: "POST", body: "{}" });
+  },
+  submitLogin(loginId, code) {
+    return Auth._req("/api/agent/login/submit", {
+      method: "POST",
+      body: JSON.stringify({ loginId, code }),
+    });
+  },
+  deleteSession(id) {
+    return Auth._req("/api/agent/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+  },
+  async chat(payload, opts) {
+    const base = Auth.url();
+    if (!base) throw new Error("API is not configured.");
+    const o = opts || {};
+    const tok = Auth.token();
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...(tok ? { Authorization: "Bearer " + tok } : {}),
+    };
+    const res = await fetch(base + "/api/agent/chat", {
+      method: "POST",
+      cache: "no-store",
+      headers,
+      body: JSON.stringify(payload || {}),
+      signal: o.signal,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.status === 401 && tok) Auth.signOut();
+      const msg = (data && (data.error || data.message)) || ("Request failed (" + res.status + ").");
+      const err = new Error(msg);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    const emitBlock = block => {
+      if (!block.trim()) return;
+      let eventName = "message";
+      const dataLines = [];
+      for (const rawLine of block.split(/\r?\n/)) {
+        if (!rawLine || rawLine.startsWith(":")) continue;
+        const colon = rawLine.indexOf(":");
+        const field = colon >= 0 ? rawLine.slice(0, colon) : rawLine;
+        const val = colon >= 0 ? rawLine.slice(colon + 1).replace(/^ /, "") : "";
+        if (field === "event") eventName = val || "message";
+        else if (field === "data") dataLines.push(val);
+      }
+      if (!dataLines.length) return;
+      const rawData = dataLines.join("\n");
+      let parsed = rawData;
+      try { parsed = JSON.parse(rawData); } catch {}
+      if (o.onEvent) o.onEvent(eventName, parsed);
+    };
+    if (!res.body || !res.body.getReader) {
+      const text = await res.text();
+      for (const blk of text.split(/\r?\n\r?\n/)) emitBlock(blk);
+      return { ok: true };
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buf = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split(/\r?\n\r?\n/);
+        buf = parts.pop() || "";
+        for (const blk of parts) emitBlock(blk);
+      }
+      buf += decoder.decode();
+      if (buf.trim()) emitBlock(buf);
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    return { ok: true };
+  },
 };

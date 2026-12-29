@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       undone: { description: "The change that was taken back is undone (only after Go back)", type: boolean, default: false }
+      play: { description: "Send the Android app to Google Play too (only needed when android/ changed)", type: boolean, default: false }
 permissions:
   contents: read
 jobs:
@@ -56,3 +57,38 @@ jobs:
           gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent || echo "::warning::Pages didn't take the request. The next step shows whether it published anyway."
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: node .github/publish.js live
+  # The Android app, for the internal testing track of Google Play. Waits for the owner's approval: the "google-play" environment holds
+  # the upload key and lets nobody else through. Built, signed and sent in one job: this repo is public, so anything passed on
+  # between jobs could be downloaded by others, and the source is private.
+  play:
+    needs: [build, publish]
+    if: inputs.play
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: google-play
+    permissions: { contents: read, id-token: write }
+    concurrency: { group: play }
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: live, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { path: source, repository: HaiAnhNguyen2208/cadence, ref: "${{ needs.build.outputs.commit }}", ssh-key: "${{ secrets.SOURCE_KEY }}", persist-credentials: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build the bundle
+        working-directory: source/android
+        # Google Play takes a version code only once; the run number only goes up
+        run: |
+          APK_BUILD=$((900 + GITHUB_RUN_NUMBER)) sh ./gradlew bundleRelease --no-daemon > /dev/null 2>&1 || { echo "::error::The Android app didn't build. See the Android for Play run in the source repo."; exit 1; }
+          mv app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/cadence.aab"
+      - name: Sign with the upload key
+        env: { KEY: "${{ secrets.UPLOAD_KEYSTORE }}", PASS: "${{ secrets.UPLOAD_PASSWORD }}" }
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Google Play isn't set up yet. See DEVELOPING.md in the source, 'Google Play'."; exit 1; fi
+          cd "$RUNNER_TEMP"
+          echo "$KEY" | base64 -d > upload.p12
+          jarsigner -keystore upload.p12 -storepass:env PASS cadence.aab cadence-upload > /dev/null
+          rm upload.p12
+          jarsigner -verify cadence.aab | grep -q "jar verified"
+      - run: node live/.github/play.js "$RUNNER_TEMP/cadence.aab"
+        env: { ACCOUNT: "${{ vars.PLAY_ACCOUNT }}", PROVIDER: "${{ vars.PLAY_PROVIDER }}" }

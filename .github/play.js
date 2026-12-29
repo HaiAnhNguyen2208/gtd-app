@@ -3,10 +3,9 @@
 //   node .github/play.js <bundle.aab>
 //
 // No key is stored for this: GitHub vouches for this run, and Google gives it a pass that lasts ten minutes (.github/play_identity.sh
-// sets that up). Needs ACCOUNT and PROVIDER in the environment. Plain Node, no dependencies.
+// sets that up). Needs ACCOUNT, PROVIDER and PACKAGE in the environment. Plain Node, no dependencies.
 const fs = require("fs");
-const PACKAGE = "com.haianh.gtd";
-const { ACCOUNT, PROVIDER, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN } = process.env;
+const { ACCOUNT, PROVIDER, PACKAGE, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN } = process.env;
 
 const say = s => { console.log(s); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, s + "\n\n"); };
 
@@ -45,7 +44,7 @@ async function send(headers, file, status) {
 
 (async () => {
   const file = process.argv[2];
-  if (!file || !ACCOUNT || !PROVIDER) throw new Error("Google Play isn't set up yet. See DEVELOPING.md in the source, 'Google Play'.");
+  if (!file || !ACCOUNT || !PROVIDER || !PACKAGE) throw new Error("Google Play isn't set up yet. See DEVELOPING.md in the source, 'Google Play'.");
   const headers = await pass();
   try { say(`Version ${await send(headers, file, "completed")} is on internal testing. Phones take it by themselves within a day or so.`); }
   catch (e) {

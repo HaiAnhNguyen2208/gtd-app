@@ -90,5 +90,7 @@ jobs:
           jarsigner -keystore upload.p12 -storepass:env PASS cadence.aab cadence-upload > /dev/null
           rm upload.p12
           jarsigner -verify cadence.aab | grep -q "jar verified"
-      - run: node live/.github/play.js "$RUNNER_TEMP/cadence.aab"
+      - name: Send it
+        # the app's name on Google Play is written once, in the source
+        run: PACKAGE=$(sed -n 's/^ *applicationId = "\(.*\)"$/\1/p' source/android/app/build.gradle.kts) node live/.github/play.js "$RUNNER_TEMP/cadence.aab"
         env: { ACCOUNT: "${{ vars.PLAY_ACCOUNT }}", PROVIDER: "${{ vars.PLAY_PROVIDER }}" }
